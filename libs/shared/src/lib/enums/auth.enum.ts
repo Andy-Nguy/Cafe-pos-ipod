@@ -1,0 +1,40 @@
+export enum TokenTypeEnum {
+  ACCESS = 'access',
+  REFRESH = 'refresh',
+}
+
+export enum AccountStatusEnum {
+  ACTIVE = 'active',
+  INACTIVE = 'inactive',
+}
+
+export enum RoleCodeEnum {
+  SUPER_ADMIN = 'super_admin',
+  OWNER = 'owner',
+  MANAGER = 'manager',
+  CASHIER = 'cashier',
+  BARISTA = 'barista',
+}
+
+export enum PermissionCodeEnum {
+  // Quản lý nhân viên
+  VIEW_USER_LIST = 'VIEW_USER_LIST',
+  CREATE_USER = 'CREATE_USER',
+  UPDATE_USER = 'UPDATE_USER',
+  DISABLE_USER = 'DISABLE_USER',
+  RESET_USER_PASSWORD = 'RESET_USER_PASSWORD',
+  ASSIGN_USER_ROLE = 'ASSIGN_USER_ROLE',
+
+  // Vai trò & Phân quyền
+  VIEW_ROLE_LIST = 'VIEW_ROLE_LIST',
+  CREATE_CUSTOM_ROLE = 'CREATE_CUSTOM_ROLE',
+  UPDATE_CUSTOM_ROLE = 'UPDATE_CUSTOM_ROLE',
+  DELETE_CUSTOM_ROLE = 'DELETE_CUSTOM_ROLE',
+  ASSIGN_CUSTOM_ROLE_PERMISSION = 'ASSIGN_CUSTOM_ROLE_PERMISSION',
+  ASSIGN_SYSTEM_ROLE_PERMISSION = 'ASSIGN_SYSTEM_ROLE_PERMISSION',
+  ASSIGN_SYSTEM_ROLE_MEMBER = 'ASSIGN_SYSTEM_ROLE_MEMBER',
+  ASSIGN_CUSTOM_ROLE_MEMBER = 'ASSIGN_CUSTOM_ROLE_MEMBER',
+
+  // Nhật ký hệ thống
+  VIEW_AUDIT_LOG = 'VIEW_AUDIT_LOG',
+}
