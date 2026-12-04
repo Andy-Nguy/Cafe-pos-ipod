@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { In } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AccountStatusEnum,
@@ -67,7 +68,9 @@ describe('validateEnv', () => {
       }).compile();
 
       const probe = moduleRef.get(EnvProbeService);
-      expect(probe.configService.get('SUPABASE_URL')).toBe(validEnv.SUPABASE_URL);
+      expect(probe.configService.get('SUPABASE_URL')).toBe(
+        validEnv.SUPABASE_URL
+      );
     } finally {
       process.env = originalEnv;
     }
@@ -109,13 +112,15 @@ describe('RBAC master data', () => {
       Object.values(RoleCodeEnum).sort()
     );
 
-    expect(new Set(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.SUPER_ADMIN])).toEqual(
-      new Set(allPermissions)
-    );
+    expect(
+      new Set(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.SUPER_ADMIN])
+    ).toEqual(new Set(allPermissions));
     expect(new Set(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.OWNER])).toEqual(
       new Set(allPermissions)
     );
-    expect(new Set(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.MANAGER])).toEqual(
+    expect(
+      new Set(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.MANAGER])
+    ).toEqual(
       new Set([
         PermissionCodeEnum.VIEW_USER_LIST,
         PermissionCodeEnum.CREATE_USER,
@@ -133,20 +138,46 @@ describe('RBAC master data', () => {
 });
 
 describe('seedPermissions', () => {
-  it('upserts roles and permissions, inserts missing role_permissions, and deletes stale ones only for system roles', async () => {
-    const roleEntities = Object.values(RoleCodeEnum).map((code, idx) => ({
-      id: idx + 1,
-      code,
-      isSystem: true,
-    }));
-    const permissionEntities = Object.values(PermissionCodeEnum).map((code, idx) => ({
+  const roleEntities = Object.values(RoleCodeEnum).map((code, idx) => ({
+    id: idx + 1,
+    code,
+    isSystem: true,
+  }));
+  const permissionEntities = Object.values(PermissionCodeEnum).map(
+    (code, idx) => ({
       id: idx + 100,
       code,
-    }));
+    })
+  );
 
-    const cashierRole = roleEntities.find((r) => r.code === RoleCodeEnum.CASHIER)!;
-    const stalePermission = permissionEntities[0];
+  function buildExpectedRolePermissionTuples() {
+    const roleIdByCode = new Map(roleEntities.map((r) => [r.code, r.id]));
+    const permIdByCode = new Map(
+      permissionEntities.map((p) => [p.code, p.id])
+    );
+    const tuples: Array<{ roleId: number; permissionId: number }> = [];
 
+    for (const [roleCode, permCodes] of Object.entries(
+      ROLES_PERMISSIONS_MASTER_DATA
+    )) {
+      const roleId = roleIdByCode.get(roleCode as RoleCodeEnum)!;
+      for (const permCode of permCodes) {
+        tuples.push({
+          roleId,
+          permissionId: permIdByCode.get(permCode)!,
+        });
+      }
+    }
+    return tuples;
+  }
+
+  function createSeedPermissionsMock(
+    existingRolePermissions: Array<{
+      id: number;
+      roleId: number;
+      permissionId: number;
+    }>
+  ) {
     const roleRepo = {
       upsert: vi.fn().mockResolvedValue(undefined),
       find: vi.fn().mockResolvedValue(roleEntities),
@@ -156,13 +187,7 @@ describe('seedPermissions', () => {
       find: vi.fn().mockResolvedValue(permissionEntities),
     };
     const rolePermissionRepo = {
-      find: vi.fn().mockResolvedValue([
-        {
-          id: 999,
-          roleId: cashierRole.id,
-          permissionId: stalePermission.id,
-        },
-      ]),
+      find: vi.fn().mockResolvedValue(existingRolePermissions),
       insert: vi.fn().mockResolvedValue(undefined),
       delete: vi.fn().mockResolvedValue(undefined),
     };
@@ -177,33 +202,110 @@ describe('seedPermissions', () => {
     };
 
     const dataSource = {
-      transaction: vi.fn(async (cb: (m: typeof manager) => Promise<void>) => cb(manager)),
+      transaction: vi.fn(async (cb: (m: typeof manager) => Promise<void>) =>
+        cb(manager)
+      ),
     };
+
+    return { dataSource, roleRepo, permissionRepo, rolePermissionRepo };
+  }
+
+  it('upserts roles and permissions, inserts exact missing role_permissions, and deletes exact stale rows only for system roles', async () => {
+    const cashierRole = roleEntities.find(
+      (r) => r.code === RoleCodeEnum.CASHIER
+    )!;
+    const stalePermission = permissionEntities[0];
+
+    const { dataSource, roleRepo, permissionRepo, rolePermissionRepo } =
+      createSeedPermissionsMock([
+        {
+          id: 999,
+          roleId: cashierRole.id,
+          permissionId: stalePermission.id,
+        },
+      ]);
 
     await seedPermissions(dataSource as never);
 
     expect(dataSource.transaction).toHaveBeenCalledTimes(1);
-    expect(roleRepo.upsert).toHaveBeenCalledTimes(1);
-    expect(permissionRepo.upsert).toHaveBeenCalledTimes(1);
+    expect(roleRepo.upsert).toHaveBeenCalledWith(ROLES_MASTER_DATA, ['code']);
+    expect(permissionRepo.upsert).toHaveBeenCalledWith(
+      PERMISSIONS_MASTER_DATA,
+      ['code']
+    );
+
+    expect(roleRepo.find).toHaveBeenCalledWith({
+      where: { code: In(ROLES_MASTER_DATA.map((r) => r.code)) },
+    });
+    expect(permissionRepo.find).toHaveBeenCalledWith({
+      where: { code: In(PERMISSIONS_MASTER_DATA.map((p) => p.code)) },
+    });
+    expect(rolePermissionRepo.find).toHaveBeenCalledWith({
+      where: { roleId: In(roleEntities.map((r) => r.id)) },
+    });
+
     expect(rolePermissionRepo.delete).toHaveBeenCalledTimes(1);
+    expect(rolePermissionRepo.delete).toHaveBeenCalledWith({ id: In([999]) });
+
+    const expectedTuples = buildExpectedRolePermissionTuples();
     expect(rolePermissionRepo.insert).toHaveBeenCalledTimes(1);
+    const insertedTuples = rolePermissionRepo.insert.mock.calls[0][0];
+    expect(insertedTuples).toHaveLength(expectedTuples.length);
+    expect(insertedTuples).toEqual(expect.arrayContaining(expectedTuples));
+  });
+
+  it('is a no-op on role_permissions when system role mappings are already synced', async () => {
+    const existingSynced = buildExpectedRolePermissionTuples().map(
+      (tuple, idx) => ({
+        id: idx + 1,
+        ...tuple,
+      })
+    );
+
+    const { dataSource, rolePermissionRepo } =
+      createSeedPermissionsMock(existingSynced);
+
+    await seedPermissions(dataSource as never);
+
+    expect(rolePermissionRepo.delete).not.toHaveBeenCalled();
+    expect(rolePermissionRepo.insert).not.toHaveBeenCalled();
   });
 });
 
 describe('seedSuperAdmin', () => {
-  function createMockDataSource(existingProfile: { id: string; email: string } | null) {
+  interface MockProfile {
+    id: string;
+    email: string;
+    fullName?: string;
+    accountStatus?: AccountStatusEnum;
+    deletedAt?: Date | null;
+  }
+
+  function createMockDataSource(
+    existingProfile: MockProfile | null,
+    options?: { superAdminRole?: { id: number; code: string } | null }
+  ) {
     const executeMock = vi.fn().mockResolvedValue(undefined);
     const orIgnoreMock = vi.fn().mockReturnValue({ execute: executeMock });
     const valuesMock = vi.fn().mockReturnValue({ orIgnore: orIgnoreMock });
     const intoMock = vi.fn().mockReturnValue({ values: valuesMock });
     const insertMock = vi.fn().mockReturnValue({ into: intoMock });
 
-    const profileRepo = {
+    const preTxProfileRepo = {
       findOne: vi.fn().mockResolvedValue(existingProfile),
+    };
+    const txProfileRepo = {
       upsert: vi.fn().mockResolvedValue(undefined),
+      update: vi.fn().mockResolvedValue(undefined),
     };
     const roleRepo = {
-      findOne: vi.fn().mockResolvedValue({ id: 1, code: RoleCodeEnum.SUPER_ADMIN }),
+      findOne: vi
+        .fn()
+        .mockResolvedValue(
+          options && 'superAdminRole' in options
+            ? options.superAdminRole
+            : { id: 1, code: RoleCodeEnum.SUPER_ADMIN }
+        ),
     };
     const userRoleRepo = {
       createQueryBuilder: vi.fn().mockReturnValue({ insert: insertMock }),
@@ -211,32 +313,65 @@ describe('seedSuperAdmin', () => {
 
     const manager = {
       getRepository: vi.fn((entity: { name: string }) => {
-        if (entity.name === 'ProfileEntity') return profileRepo;
+        if (entity.name === 'ProfileEntity') return txProfileRepo;
         if (entity.name === 'RoleEntity') return roleRepo;
         if (entity.name === 'UserRoleEntity') return userRoleRepo;
-        throw new Error(`Unexpected repository: ${entity.name}`);
+        throw new Error(`Unexpected tx repository: ${entity.name}`);
       }),
     };
 
     const dataSource = {
-      transaction: vi.fn(async (cb: (m: typeof manager) => Promise<void>) => cb(manager)),
+      getRepository: vi.fn((entity: { name: string }) => {
+        if (entity.name === 'ProfileEntity') return preTxProfileRepo;
+        throw new Error(`Unexpected root repository: ${entity.name}`);
+      }),
+      transaction: vi.fn(async (cb: (m: typeof manager) => Promise<void>) =>
+        cb(manager)
+      ),
     };
 
-    return { dataSource, profileRepo, roleRepo, userRoleRepo, valuesMock, orIgnoreMock, executeMock };
+    return {
+      dataSource,
+      preTxProfileRepo,
+      txProfileRepo,
+      roleRepo,
+      userRoleRepo,
+      valuesMock,
+      orIgnoreMock,
+      executeMock,
+    };
   }
 
-  it('creates auth user, upserts active profile, and assigns super_admin role when profile does not exist', async () => {
-    const { dataSource, profileRepo, valuesMock, orIgnoreMock, executeMock } =
-      createMockDataSource(null);
+  it('creates auth user outside transaction, upserts active profile, and assigns super_admin role', async () => {
+    const {
+      dataSource,
+      preTxProfileRepo,
+      txProfileRepo,
+      valuesMock,
+      orIgnoreMock,
+      executeMock,
+    } = createMockDataSource(null);
+
+    const callOrder: string[] = [];
+    const originalTx = dataSource.transaction;
+    dataSource.transaction = vi.fn(async (cb) => {
+      callOrder.push('transaction:start');
+      await originalTx(cb);
+      callOrder.push('transaction:end');
+    });
 
     const supabaseAdmin = {
       auth: {
         admin: {
-          createUser: vi.fn().mockResolvedValue({
-            data: { user: { id: 'uuid-admin-1', email: 'admin@cafepos.vn' } },
-            error: null,
+          createUser: vi.fn(async () => {
+            callOrder.push('supabase:createUser');
+            return {
+              data: { user: { id: 'uuid-admin-1', email: 'admin@cafepos.vn' } },
+              error: null,
+            };
           }),
           listUsers: vi.fn(),
+          deleteUser: vi.fn(),
         },
       },
     };
@@ -248,27 +383,41 @@ describe('seedSuperAdmin', () => {
       'ChangeMe123!'
     );
 
+    expect(callOrder).toEqual([
+      'supabase:createUser',
+      'transaction:start',
+      'transaction:end',
+    ]);
+    expect(preTxProfileRepo.findOne).toHaveBeenCalledWith({
+      where: { email: 'admin@cafepos.vn' },
+      withDeleted: true,
+    });
     expect(supabaseAdmin.auth.admin.createUser).toHaveBeenCalledWith({
       email: 'admin@cafepos.vn',
       password: 'ChangeMe123!',
       email_confirm: true,
       user_metadata: { full_name: 'Quản trị hệ thống' },
     });
-    expect(profileRepo.upsert).toHaveBeenCalledWith(
+    expect(txProfileRepo.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'uuid-admin-1',
         email: 'admin@cafepos.vn',
         accountStatus: AccountStatusEnum.ACTIVE,
+        deletedAt: null,
       }),
       ['id']
     );
-    expect(valuesMock).toHaveBeenCalledWith({ userId: 'uuid-admin-1', roleId: 1 });
+    expect(valuesMock).toHaveBeenCalledWith({
+      userId: 'uuid-admin-1',
+      roleId: 1,
+    });
     expect(orIgnoreMock).toHaveBeenCalledTimes(1);
     expect(executeMock).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to listUsers if auth user already exists in Supabase', async () => {
-    const { dataSource, profileRepo, valuesMock } = createMockDataSource(null);
+    const { dataSource, txProfileRepo, valuesMock } =
+      createMockDataSource(null);
 
     const supabaseAdmin = {
       auth: {
@@ -283,6 +432,7 @@ describe('seedSuperAdmin', () => {
             },
             error: null,
           }),
+          deleteUser: vi.fn(),
         },
       },
     };
@@ -295,21 +445,27 @@ describe('seedSuperAdmin', () => {
     );
 
     expect(supabaseAdmin.auth.admin.listUsers).toHaveBeenCalled();
-    expect(profileRepo.upsert).toHaveBeenCalledWith(
+    expect(txProfileRepo.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'uuid-existing-auth',
         email: 'admin@cafepos.vn',
         accountStatus: AccountStatusEnum.ACTIVE,
+        deletedAt: null,
       }),
       ['id']
     );
-    expect(valuesMock).toHaveBeenCalledWith({ userId: 'uuid-existing-auth', roleId: 1 });
+    expect(valuesMock).toHaveBeenCalledWith({
+      userId: 'uuid-existing-auth',
+      roleId: 1,
+    });
   });
 
-  it('skips Supabase auth creation when profile already exists and still ensures super_admin role', async () => {
-    const { dataSource, profileRepo, valuesMock } = createMockDataSource({
+  it('skips Supabase auth creation when active profile already exists and still ensures super_admin role', async () => {
+    const { dataSource, txProfileRepo, valuesMock } = createMockDataSource({
       id: 'uuid-existing-profile',
       email: 'admin@cafepos.vn',
+      accountStatus: AccountStatusEnum.ACTIVE,
+      deletedAt: null,
     });
 
     const supabaseAdmin = {
@@ -317,6 +473,7 @@ describe('seedSuperAdmin', () => {
         admin: {
           createUser: vi.fn(),
           listUsers: vi.fn(),
+          deleteUser: vi.fn(),
         },
       },
     };
@@ -330,7 +487,139 @@ describe('seedSuperAdmin', () => {
 
     expect(supabaseAdmin.auth.admin.createUser).not.toHaveBeenCalled();
     expect(supabaseAdmin.auth.admin.listUsers).not.toHaveBeenCalled();
-    expect(profileRepo.upsert).not.toHaveBeenCalled();
-    expect(valuesMock).toHaveBeenCalledWith({ userId: 'uuid-existing-profile', roleId: 1 });
+    expect(txProfileRepo.upsert).not.toHaveBeenCalled();
+    expect(txProfileRepo.update).not.toHaveBeenCalled();
+    expect(valuesMock).toHaveBeenCalledWith({
+      userId: 'uuid-existing-profile',
+      roleId: 1,
+    });
+  });
+
+  it('restores a soft-deleted or inactive existing profile on re-seed without calling Supabase Auth', async () => {
+    const { dataSource, preTxProfileRepo, txProfileRepo, valuesMock } =
+      createMockDataSource({
+        id: 'uuid-soft-deleted',
+        email: 'admin@cafepos.vn',
+        accountStatus: AccountStatusEnum.INACTIVE,
+        deletedAt: new Date('2026-12-01T00:00:00Z'),
+      });
+
+    const supabaseAdmin = {
+      auth: {
+        admin: {
+          createUser: vi.fn(),
+          listUsers: vi.fn(),
+          deleteUser: vi.fn(),
+        },
+      },
+    };
+
+    await seedSuperAdmin(
+      dataSource as never,
+      supabaseAdmin as never,
+      'admin@cafepos.vn',
+      'ChangeMe123!'
+    );
+
+    expect(preTxProfileRepo.findOne).toHaveBeenCalledWith({
+      where: { email: 'admin@cafepos.vn' },
+      withDeleted: true,
+    });
+    expect(supabaseAdmin.auth.admin.createUser).not.toHaveBeenCalled();
+    expect(supabaseAdmin.auth.admin.listUsers).not.toHaveBeenCalled();
+    expect(txProfileRepo.update).toHaveBeenCalledWith(
+      { id: 'uuid-soft-deleted' },
+      { deletedAt: null, accountStatus: AccountStatusEnum.ACTIVE }
+    );
+    expect(valuesMock).toHaveBeenCalledWith({
+      userId: 'uuid-soft-deleted',
+      roleId: 1,
+    });
+  });
+
+  it('throws when email or password is empty', async () => {
+    const { dataSource } = createMockDataSource(null);
+    const supabaseAdmin = {
+      auth: { admin: { createUser: vi.fn(), listUsers: vi.fn() } },
+    };
+
+    await expect(
+      seedSuperAdmin(dataSource as never, supabaseAdmin as never, '   ', 'pass')
+    ).rejects.toThrowError('SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD are required');
+
+    await expect(
+      seedSuperAdmin(
+        dataSource as never,
+        supabaseAdmin as never,
+        'admin@cafepos.vn',
+        ''
+      )
+    ).rejects.toThrowError('SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD are required');
+
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('throws and skips transaction when createUser fails and listUsers does not find the user', async () => {
+    const { dataSource } = createMockDataSource(null);
+    const supabaseAdmin = {
+      auth: {
+        admin: {
+          createUser: vi.fn().mockResolvedValue({
+            data: { user: null },
+            error: { message: 'Invalid email domain' },
+          }),
+          listUsers: vi.fn().mockResolvedValue({
+            data: { users: [] },
+            error: null,
+          }),
+          deleteUser: vi.fn(),
+        },
+      },
+    };
+
+    await expect(
+      seedSuperAdmin(
+        dataSource as never,
+        supabaseAdmin as never,
+        'admin@cafepos.vn',
+        'ChangeMe123!'
+      )
+    ).rejects.toThrowError(
+      'Failed to create or locate Supabase super_admin user: Invalid email domain'
+    );
+
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(supabaseAdmin.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('cleans up newly created Supabase Auth user if transaction fails due to missing super_admin role', async () => {
+    const { dataSource } = createMockDataSource(null, { superAdminRole: null });
+    const supabaseAdmin = {
+      auth: {
+        admin: {
+          createUser: vi.fn().mockResolvedValue({
+            data: { user: { id: 'uuid-created-then-rolled-back' } },
+            error: null,
+          }),
+          listUsers: vi.fn(),
+          deleteUser: vi.fn().mockResolvedValue({ data: {}, error: null }),
+        },
+      },
+    };
+
+    await expect(
+      seedSuperAdmin(
+        dataSource as never,
+        supabaseAdmin as never,
+        'admin@cafepos.vn',
+        'ChangeMe123!'
+      )
+    ).rejects.toThrowError(
+      'System role "super_admin" not found. Run seedPermissions() first.'
+    );
+
+    expect(supabaseAdmin.auth.admin.deleteUser).toHaveBeenCalledWith(
+      'uuid-created-then-rolled-back'
+    );
   });
 });

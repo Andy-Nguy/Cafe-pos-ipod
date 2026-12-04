@@ -149,6 +149,7 @@ async function findSupabaseUserByEmail(
 /**
  * Idempotently provisions the bootstrap super_admin user in Supabase Auth,
  * public.profiles, and public.user_roles.
+ * All Supabase Auth network calls run outside the PostgreSQL transaction.
  */
 export async function seedSuperAdmin(
   dataSource: DataSource,
@@ -161,69 +162,98 @@ export async function seedSuperAdmin(
     throw new Error('SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD are required');
   }
 
-  await dataSource.transaction(async (manager) => {
-    const profileRepo = manager.getRepository(ProfileEntity);
-    const roleRepo = manager.getRepository(RoleEntity);
-    const userRoleRepo = manager.getRepository(UserRoleEntity);
+  const existingProfile = await dataSource.getRepository(ProfileEntity).findOne({
+    where: { email: normalizedEmail },
+    withDeleted: true,
+  });
 
-    const existingProfile = await profileRepo.findOne({
-      where: { email: normalizedEmail },
+  let userId: string;
+  let createdAuthUser = false;
+
+  if (existingProfile) {
+    userId = existingProfile.id;
+  } else {
+    const { data, error } = await supabaseAdmin.auth.admin.createUser({
+      email: normalizedEmail,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: 'Quản trị hệ thống' },
     });
 
-    let userId: string;
-
-    if (existingProfile) {
-      userId = existingProfile.id;
+    if (!error && data?.user) {
+      userId = data.user.id;
+      createdAuthUser = true;
     } else {
-      const { data, error } = await supabaseAdmin.auth.admin.createUser({
-        email: normalizedEmail,
-        password,
-        email_confirm: true,
-        user_metadata: { full_name: 'Quản trị hệ thống' },
-      });
-
-      if (!error && data?.user) {
-        userId = data.user.id;
-      } else {
-        const existingAuthUser = await findSupabaseUserByEmail(
-          supabaseAdmin,
-          normalizedEmail
+      const existingAuthUser = await findSupabaseUserByEmail(
+        supabaseAdmin,
+        normalizedEmail
+      );
+      if (!existingAuthUser) {
+        throw new Error(
+          `Failed to create or locate Supabase super_admin user: ${error?.message ?? 'Unknown error'}`
         );
-        if (!existingAuthUser) {
-          throw new Error(
-            `Failed to create or locate Supabase super_admin user: ${error?.message ?? 'Unknown error'}`
-          );
-        }
-        userId = existingAuthUser.id;
+      }
+      userId = existingAuthUser.id;
+    }
+  }
+
+  try {
+    await dataSource.transaction(async (manager) => {
+      const profileRepo = manager.getRepository(ProfileEntity);
+      const roleRepo = manager.getRepository(RoleEntity);
+      const userRoleRepo = manager.getRepository(UserRoleEntity);
+
+      if (!existingProfile) {
+        await profileRepo.upsert(
+          {
+            id: userId,
+            email: normalizedEmail,
+            fullName: 'Quản trị hệ thống',
+            accountStatus: AccountStatusEnum.ACTIVE,
+            mustChangePassword: false,
+            deletedAt: null,
+          },
+          ['id']
+        );
+      } else if (
+        existingProfile.deletedAt != null ||
+        (existingProfile.accountStatus !== undefined &&
+          existingProfile.accountStatus !== AccountStatusEnum.ACTIVE)
+      ) {
+        await profileRepo.update(
+          { id: userId },
+          {
+            deletedAt: null,
+            accountStatus: AccountStatusEnum.ACTIVE,
+          }
+        );
       }
 
-      await profileRepo.upsert(
-        {
-          id: userId,
-          email: normalizedEmail,
-          fullName: 'Quản trị hệ thống',
-          accountStatus: AccountStatusEnum.ACTIVE,
-          mustChangePassword: false,
-        },
-        ['id']
-      );
-    }
+      const superAdminRole = await roleRepo.findOne({
+        where: { code: RoleCodeEnum.SUPER_ADMIN },
+      });
+      if (!superAdminRole) {
+        throw new Error(
+          'System role "super_admin" not found. Run seedPermissions() first.'
+        );
+      }
 
-    const superAdminRole = await roleRepo.findOne({
-      where: { code: RoleCodeEnum.SUPER_ADMIN },
+      await userRoleRepo
+        .createQueryBuilder()
+        .insert()
+        .into(UserRoleEntity)
+        .values({ userId, roleId: superAdminRole.id })
+        .orIgnore()
+        .execute();
     });
-    if (!superAdminRole) {
-      throw new Error(
-        'System role "super_admin" not found. Run seedPermissions() first.'
-      );
+  } catch (error) {
+    if (createdAuthUser) {
+      try {
+        await supabaseAdmin.auth.admin.deleteUser(userId);
+      } catch {
+        // Preserve the original DB failure if compensation deleteUser fails.
+      }
     }
-
-    await userRoleRepo
-      .createQueryBuilder()
-      .insert()
-      .into(UserRoleEntity)
-      .values({ userId, roleId: superAdminRole.id })
-      .orIgnore()
-      .execute();
-  });
+    throw error;
+  }
 }
