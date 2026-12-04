@@ -35,23 +35,29 @@
     "typeorm": "^0.3.28"
   },
   "devDependencies": {
+    "@nestjs/testing": "^11.2.12",
     "@nx/js": "^22.6.5",
     "@nx/nest": "^22.6.5",
     "@nx/react": "^22.6.5",
     "@nx/vite": "^22.6.5",
+    "@swc/core": "^1.16.22",
     "@tailwindcss/vite": "^4.2.2",
     "@types/cookie-parser": "^1.4.10",
     "@types/node": "^25.5.2",
     "@types/passport-jwt": "^4.0.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.14",
+    "@types/supertest": "^7.2.1",
     "@vitejs/plugin-react": "^6.0.1",
     "nx": "^22.6.5",
+    "supertest": "^7.3.2",
     "tailwindcss": "^4.2.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "tsx": "^4.21.0",
     "typescript": "^6.0.2",
-    "vite": "^8.0.5"
+    "unplugin-swc": "^2.0.0",
+    "vite": "^8.0.5",
+    "vitest": "^4.1.12"
   }
 }
