@@ -14,7 +14,7 @@
     "serve": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "tsx watch --tsconfig apps/service/tsconfig.app.json apps/service/src/main.ts"
+        "command": "TS_NODE_PROJECT=apps/service/tsconfig.app.json node --watch -r ts-node/register -r tsconfig-paths/register apps/service/src/main.ts"
       }
     },
     "typecheck": {
