@@ -232,6 +232,73 @@ describe('apiClient & tokenStore', () => {
     expect(tokenStore.getAccessToken()).toBeNull();
   });
 
+  it('skips refresh and preserves tokenStore when /auth/change-password returns 401 for wrong current password', async () => {
+    tokenStore.setAccessToken('valid-access-token');
+    let refreshCallCount = 0;
+
+    refreshClient.defaults.adapter = async (config) => {
+      refreshCallCount += 1;
+      return {
+        data: { accessToken: 'should-not-happen' },
+        status: 200,
+        statusText: 'OK',
+        headers: new AxiosHeaders(),
+        config,
+      };
+    };
+
+    apiClient.defaults.adapter = async (config) => {
+      throw createAxiosError(401, config, {
+        message: 'Mật khẩu hiện tại không đúng',
+      });
+    };
+
+    await expect(
+      apiClient.post('/auth/change-password', {
+        currentPassword: 'wrong-password',
+        newPassword: 'NewStrongPassword123!',
+      })
+    ).rejects.toMatchObject({
+      response: { status: 401 },
+    });
+
+    expect(refreshCallCount).toBe(0);
+    expect(tokenStore.getAccessToken()).toBe('valid-access-token');
+  });
+
+  it('clears tokenStore without looping when a replayed request still returns 401 after refresh succeeds', async () => {
+    tokenStore.setAccessToken('expired-token');
+    let refreshCallCount = 0;
+    let requestCallCount = 0;
+
+    refreshClient.defaults.adapter = async (config) => {
+      refreshCallCount += 1;
+      return {
+        data: {
+          accessToken: 'fresh-access-token',
+          user: { id: 'u1' },
+        },
+        status: 200,
+        statusText: 'OK',
+        headers: new AxiosHeaders(),
+        config,
+      };
+    };
+
+    apiClient.defaults.adapter = async (config) => {
+      requestCallCount += 1;
+      throw createAxiosError(401, config);
+    };
+
+    await expect(apiClient.get('/users')).rejects.toMatchObject({
+      response: { status: 401 },
+    });
+
+    expect(refreshCallCount).toBe(1);
+    expect(requestCallCount).toBe(2);
+    expect(tokenStore.getAccessToken()).toBeNull();
+  });
+
   it('extracts NestJS error messages cleanly via getApiErrorMessage', () => {
     const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig;
     const singleErr = createAxiosError(400, config, {

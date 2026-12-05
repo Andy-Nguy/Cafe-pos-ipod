@@ -14,7 +14,8 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
 }
 
-const AUTH_BYPASS_URLS = ['/auth/login', '/auth/refresh'];
+const AUTH_BYPASS_CLEAR_URLS = ['/auth/login', '/auth/refresh'];
+const AUTH_BYPASS_PRESERVE_URLS = ['/auth/change-password'];
 
 export const apiClient = axios.create({
   baseURL: '/api/v1',
@@ -43,11 +44,11 @@ function setAuthorizationHeader(
   config.headers.set('Authorization', `Bearer ${token}`);
 }
 
-function isAuthBypassUrl(url?: string): boolean {
+function matchesUrlPrefix(url: string | undefined, paths: string[]): boolean {
   if (!url) {
     return false;
   }
-  return AUTH_BYPASS_URLS.some((path) => url.includes(path));
+  return paths.some((path) => url.includes(path));
 }
 
 /**
@@ -100,7 +101,14 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    if (isAuthBypassUrl(originalRequest.url) || originalRequest._retry) {
+    if (matchesUrlPrefix(originalRequest.url, AUTH_BYPASS_PRESERVE_URLS)) {
+      return Promise.reject(error);
+    }
+
+    if (
+      matchesUrlPrefix(originalRequest.url, AUTH_BYPASS_CLEAR_URLS) ||
+      originalRequest._retry
+    ) {
       tokenStore.clear();
       return Promise.reject(error);
     }
