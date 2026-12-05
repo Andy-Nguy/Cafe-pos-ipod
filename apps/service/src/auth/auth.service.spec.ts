@@ -631,6 +631,47 @@ describe('AuthService', () => {
       expect(decodedAccess.tokenVersion).toBe(3);
       expect(decodedRefresh.tokenVersion).toBe(3);
     });
+
+    it('compensates Supabase password back to currentPassword and rethrows when DB transaction fails after updateUserById', async () => {
+      const { service, supabaseAuth, supabaseAdmin, profileRepo } =
+        createUnitTestHarness();
+      const profile = createActiveProfileFixture({
+        tokenVersion: 2,
+        mustChangePassword: true,
+      });
+
+      supabaseAuth.auth.signInWithPassword.mockResolvedValue({
+        data: { user: { id: profile.id, email: profile.email } },
+        error: null,
+      });
+      profileRepo.findOne.mockResolvedValue(profile);
+      supabaseAdmin.auth.admin.updateUserById.mockResolvedValue({
+        data: { user: { id: profile.id } },
+        error: null,
+      });
+      profileRepo.manager.transaction.mockRejectedValue(
+        new Error('PostgreSQL connection lost')
+      );
+
+      await expect(
+        service.changePassword(currentUser, {
+          currentPassword: 'OldPassword123!',
+          newPassword: 'NewPassword456!',
+        })
+      ).rejects.toThrow('PostgreSQL connection lost');
+
+      expect(supabaseAdmin.auth.admin.updateUserById).toHaveBeenCalledTimes(2);
+      expect(supabaseAdmin.auth.admin.updateUserById).toHaveBeenNthCalledWith(
+        1,
+        currentUser.userId,
+        { password: 'NewPassword456!' }
+      );
+      expect(supabaseAdmin.auth.admin.updateUserById).toHaveBeenNthCalledWith(
+        2,
+        currentUser.userId,
+        { password: 'OldPassword123!' }
+      );
+    });
   });
 
   describe('HTTP Integration (Supertest + cookie-parser + JwtAuthGuard + PermissionsGuard)', () => {

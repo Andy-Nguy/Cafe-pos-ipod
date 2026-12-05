@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   InternalServerErrorException,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -47,6 +48,8 @@ const INVALID_CURRENT_PASSWORD_MESSAGE = 'Mật khẩu hiện tại không đún
  */
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @Inject(SUPABASE_AUTH_CLIENT)
     private readonly supabaseAuth: SupabaseClient,
@@ -165,34 +168,60 @@ export class AuthService {
     const previousMustChangePassword = activeProfile.mustChangePassword;
     const nextTokenVersion = previousTokenVersion + 1;
 
-    await this.profileRepo.manager.transaction(async (manager) => {
-      const txProfileRepo = manager.getRepository(ProfileEntity);
-      await txProfileRepo.update(
-        { id: activeProfile.id },
-        {
-          tokenVersion: nextTokenVersion,
-          mustChangePassword: false,
-        }
-      );
+    try {
+      await this.profileRepo.manager.transaction(async (manager) => {
+        const txProfileRepo = manager.getRepository(ProfileEntity);
+        await txProfileRepo.update(
+          { id: activeProfile.id },
+          {
+            tokenVersion: nextTokenVersion,
+            mustChangePassword: false,
+          }
+        );
 
-      await this.auditLogsService.record({
-        actorUserId: currentUser.userId,
-        action: 'AUTH_CHANGE_PASSWORD',
-        summary: `Nhân viên ${activeProfile.fullName} đã đổi mật khẩu`,
-        entityType: 'profile',
-        entityId: activeProfile.id,
-        beforeJson: {
-          mustChangePassword: previousMustChangePassword,
-          tokenVersion: previousTokenVersion,
-        },
-        afterJson: {
-          mustChangePassword: false,
-          tokenVersion: nextTokenVersion,
-        },
-        ipAddress: ipAddress ?? null,
-        manager,
+        await this.auditLogsService.record({
+          actorUserId: currentUser.userId,
+          action: 'AUTH_CHANGE_PASSWORD',
+          summary: `Nhân viên ${activeProfile.fullName} đã đổi mật khẩu`,
+          entityType: 'profile',
+          entityId: activeProfile.id,
+          beforeJson: {
+            mustChangePassword: previousMustChangePassword,
+            tokenVersion: previousTokenVersion,
+          },
+          afterJson: {
+            mustChangePassword: false,
+            tokenVersion: nextTokenVersion,
+          },
+          ipAddress: ipAddress ?? null,
+          manager,
+        });
       });
-    });
+    } catch (dbError) {
+      // Compensate Supabase password update so auth.users stays consistent with public.profiles.
+      try {
+        const { error: rollbackError } =
+          await this.supabaseAdmin.auth.admin.updateUserById(
+            currentUser.userId,
+            { password: dto.currentPassword }
+          );
+        if (rollbackError) {
+          this.logger.error(
+            `Failed to roll back Supabase password for user ${currentUser.userId} after DB failure: ${rollbackError.message}`
+          );
+        }
+      } catch (rollbackException) {
+        const message =
+          rollbackException instanceof Error
+            ? rollbackException.message
+            : String(rollbackException);
+        this.logger.error(
+          `Exception rolling back Supabase password for user ${currentUser.userId} after DB failure: ${message}`
+        );
+      }
+
+      throw dbError;
+    }
 
     activeProfile.tokenVersion = nextTokenVersion;
     activeProfile.mustChangePassword = false;
