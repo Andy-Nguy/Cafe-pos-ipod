@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { In } from 'typeorm';
+import { In, Not } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AccountStatusEnum,
@@ -192,11 +192,15 @@ describe('seedPermissions', () => {
       id: number;
       roleId: number;
       permissionId: number;
-    }>
+    }>,
+    existingRolesBeforeUpsert: typeof roleEntities = []
   ) {
     const roleRepo = {
       upsert: vi.fn().mockResolvedValue(undefined),
-      find: vi.fn().mockResolvedValue(roleEntities),
+      find: vi
+        .fn()
+        .mockResolvedValueOnce(existingRolesBeforeUpsert)
+        .mockResolvedValueOnce(roleEntities),
     };
     const permissionRepo = {
       upsert: vi.fn().mockResolvedValue(undefined),
@@ -226,20 +230,9 @@ describe('seedPermissions', () => {
     return { dataSource, roleRepo, permissionRepo, rolePermissionRepo };
   }
 
-  it('upserts roles and permissions, inserts exact missing role_permissions, and deletes exact stale rows only for system roles', async () => {
-    const cashierRole = roleEntities.find(
-      (r) => r.code === RoleCodeEnum.CASHIER
-    )!;
-    const stalePermission = permissionEntities[0];
-
+  it('seeds default role_permissions for all newly created system roles on fresh DB', async () => {
     const { dataSource, roleRepo, permissionRepo, rolePermissionRepo } =
-      createSeedPermissionsMock([
-        {
-          id: 999,
-          roleId: cashierRole.id,
-          permissionId: stalePermission.id,
-        },
-      ]);
+      createSeedPermissionsMock([], []);
 
     await seedPermissions(dataSource as never);
 
@@ -250,12 +243,127 @@ describe('seedPermissions', () => {
       ['code']
     );
 
-    expect(roleRepo.find).toHaveBeenCalledWith({
+    expect(roleRepo.find).toHaveBeenCalledTimes(2);
+    expect(roleRepo.find).toHaveBeenNthCalledWith(1, {
+      where: { code: In(ROLES_MASTER_DATA.map((r) => r.code)) },
+    });
+    expect(roleRepo.find).toHaveBeenNthCalledWith(2, {
       where: { code: In(ROLES_MASTER_DATA.map((r) => r.code)) },
     });
     expect(permissionRepo.find).toHaveBeenCalledWith({
       where: { code: In(PERMISSIONS_MASTER_DATA.map((p) => p.code)) },
     });
+    expect(rolePermissionRepo.find).toHaveBeenCalledWith({
+      where: { roleId: In(roleEntities.map((r) => r.id)) },
+    });
+
+    expect(rolePermissionRepo.delete).not.toHaveBeenCalled();
+
+    const expectedTuples = buildExpectedRolePermissionTuples();
+    expect(rolePermissionRepo.insert).toHaveBeenCalledTimes(1);
+    const insertedTuples = rolePermissionRepo.insert.mock.calls[0][0];
+    expect(insertedTuples).toHaveLength(expectedTuples.length);
+    expect(insertedTuples).toEqual(expect.arrayContaining(expectedTuples));
+  });
+
+  it('preserves custom runtime permissions on existing owner/manager/cashier roles while syncing super_admin and newly created roles when syncExistingSystemRoles is omitted/false', async () => {
+    const superAdminRole = roleEntities.find(
+      (r) => r.code === RoleCodeEnum.SUPER_ADMIN
+    )!;
+    const ownerRole = roleEntities.find((r) => r.code === RoleCodeEnum.OWNER)!;
+    const managerRole = roleEntities.find(
+      (r) => r.code === RoleCodeEnum.MANAGER
+    )!;
+    const cashierRole = roleEntities.find(
+      (r) => r.code === RoleCodeEnum.CASHIER
+    )!;
+    const baristaRole = roleEntities.find(
+      (r) => r.code === RoleCodeEnum.BARISTA
+    )!;
+
+    // Simulate owner, manager, cashier, super_admin already existing before boot,
+    // while barista is newly added; owner/manager have customized permissions (e.g. only 1 permission),
+    // cashier has a runtime-assigned custom permission, and super_admin is missing one permission.
+    const existingRolesBeforeUpsert = [
+      superAdminRole,
+      ownerRole,
+      managerRole,
+      cashierRole,
+    ];
+    const superAdminExistingPerms = permissionEntities
+      .slice(1)
+      .map((perm, idx) => ({
+        id: idx + 1,
+        roleId: superAdminRole.id,
+        permissionId: perm.id,
+      }));
+    const existingRolePermissions = [
+      ...superAdminExistingPerms,
+      // Custom reduced permissions for existing owner & manager (must NOT be reset!)
+      { id: 901, roleId: ownerRole.id, permissionId: permissionEntities[0].id },
+      {
+        id: 902,
+        roleId: managerRole.id,
+        permissionId: permissionEntities[0].id,
+      },
+      // Custom added permission for existing cashier (must NOT be deleted!)
+      {
+        id: 903,
+        roleId: cashierRole.id,
+        permissionId: permissionEntities[0].id,
+      },
+    ];
+
+    const { dataSource, rolePermissionRepo } = createSeedPermissionsMock(
+      existingRolePermissions,
+      existingRolesBeforeUpsert
+    );
+
+    await seedPermissions(dataSource as never);
+
+    expect(rolePermissionRepo.find).toHaveBeenCalledWith({
+      where: {
+        roleId: In([superAdminRole.id, baristaRole.id]),
+      },
+    });
+    expect(rolePermissionRepo.delete).not.toHaveBeenCalled();
+    expect(rolePermissionRepo.insert).toHaveBeenCalledTimes(1);
+    expect(rolePermissionRepo.insert).toHaveBeenCalledWith([
+      {
+        roleId: superAdminRole.id,
+        permissionId: permissionEntities[0].id,
+      },
+    ]);
+  });
+
+  it('performs full sync across all system roles when syncExistingSystemRoles is true', async () => {
+    const cashierRole = roleEntities.find(
+      (r) => r.code === RoleCodeEnum.CASHIER
+    )!;
+    const stalePermission = permissionEntities[0];
+
+    const { dataSource, roleRepo, permissionRepo, rolePermissionRepo } =
+      createSeedPermissionsMock(
+        [
+          {
+            id: 999,
+            roleId: cashierRole.id,
+            permissionId: stalePermission.id,
+          },
+        ],
+        roleEntities
+      );
+
+    await seedPermissions(dataSource as never, {
+      syncExistingSystemRoles: true,
+    });
+
+    expect(dataSource.transaction).toHaveBeenCalledTimes(1);
+    expect(roleRepo.upsert).toHaveBeenCalledWith(ROLES_MASTER_DATA, ['code']);
+    expect(permissionRepo.upsert).toHaveBeenCalledWith(
+      PERMISSIONS_MASTER_DATA,
+      ['code']
+    );
     expect(rolePermissionRepo.find).toHaveBeenCalledWith({
       where: { roleId: In(roleEntities.map((r) => r.id)) },
     });
@@ -278,10 +386,14 @@ describe('seedPermissions', () => {
       })
     );
 
-    const { dataSource, rolePermissionRepo } =
-      createSeedPermissionsMock(existingSynced);
+    const { dataSource, rolePermissionRepo } = createSeedPermissionsMock(
+      existingSynced,
+      roleEntities
+    );
 
-    await seedPermissions(dataSource as never);
+    await seedPermissions(dataSource as never, {
+      syncExistingSystemRoles: true,
+    });
 
     expect(rolePermissionRepo.delete).not.toHaveBeenCalled();
     expect(rolePermissionRepo.insert).not.toHaveBeenCalled();
@@ -324,6 +436,7 @@ describe('seedSuperAdmin', () => {
         ),
     };
     const userRoleRepo = {
+      delete: vi.fn().mockResolvedValue(undefined),
       createQueryBuilder: vi.fn().mockReturnValue({ insert: insertMock }),
     };
 
@@ -358,11 +471,12 @@ describe('seedSuperAdmin', () => {
     };
   }
 
-  it('creates auth user outside transaction, upserts active profile, and assigns super_admin role', async () => {
+  it('creates auth user outside transaction, upserts active profile, removes trigger-assigned non-super_admin roles, and assigns super_admin role', async () => {
     const {
       dataSource,
       preTxProfileRepo,
       txProfileRepo,
+      userRoleRepo,
       valuesMock,
       orIgnoreMock,
       executeMock,
@@ -423,6 +537,10 @@ describe('seedSuperAdmin', () => {
       }),
       ['id']
     );
+    expect(userRoleRepo.delete).toHaveBeenCalledWith({
+      userId: 'uuid-admin-1',
+      roleId: Not(1),
+    });
     expect(valuesMock).toHaveBeenCalledWith({
       userId: 'uuid-admin-1',
       roleId: 1,
@@ -431,8 +549,8 @@ describe('seedSuperAdmin', () => {
     expect(executeMock).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to listUsers if auth user already exists in Supabase', async () => {
-    const { dataSource, txProfileRepo, valuesMock } =
+  it('falls back to listUsers if auth user already exists in Supabase and preserves existing roles', async () => {
+    const { dataSource, txProfileRepo, userRoleRepo, valuesMock } =
       createMockDataSource(null);
 
     const supabaseAdmin = {
@@ -470,19 +588,21 @@ describe('seedSuperAdmin', () => {
       }),
       ['id']
     );
+    expect(userRoleRepo.delete).not.toHaveBeenCalled();
     expect(valuesMock).toHaveBeenCalledWith({
       userId: 'uuid-existing-auth',
       roleId: 1,
     });
   });
 
-  it('skips Supabase auth creation when active profile already exists and still ensures super_admin role', async () => {
-    const { dataSource, txProfileRepo, valuesMock } = createMockDataSource({
-      id: 'uuid-existing-profile',
-      email: 'admin@cafepos.vn',
-      accountStatus: AccountStatusEnum.ACTIVE,
-      deletedAt: null,
-    });
+  it('skips Supabase auth creation when active profile already exists, preserves existing roles, and still ensures super_admin role', async () => {
+    const { dataSource, txProfileRepo, userRoleRepo, valuesMock } =
+      createMockDataSource({
+        id: 'uuid-existing-profile',
+        email: 'admin@cafepos.vn',
+        accountStatus: AccountStatusEnum.ACTIVE,
+        deletedAt: null,
+      });
 
     const supabaseAdmin = {
       auth: {
@@ -505,6 +625,7 @@ describe('seedSuperAdmin', () => {
     expect(supabaseAdmin.auth.admin.listUsers).not.toHaveBeenCalled();
     expect(txProfileRepo.upsert).not.toHaveBeenCalled();
     expect(txProfileRepo.update).not.toHaveBeenCalled();
+    expect(userRoleRepo.delete).not.toHaveBeenCalled();
     expect(valuesMock).toHaveBeenCalledWith({
       userId: 'uuid-existing-profile',
       roleId: 1,

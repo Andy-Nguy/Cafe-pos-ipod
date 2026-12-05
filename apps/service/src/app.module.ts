@@ -4,7 +4,13 @@ import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { validateEnv } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
-import { ProfileEntity } from './database/entities';
+import {
+  PermissionEntity,
+  ProfileEntity,
+  RoleEntity,
+  RolePermissionEntity,
+  UserRoleEntity,
+} from './database/entities';
 import { SupabaseModule } from './supabase/supabase.module';
 import { HealthController } from './health/health.controller';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
@@ -21,7 +27,13 @@ import { PermissionsGuard } from './guards/permissions.guard';
     }),
     DatabaseModule,
     SupabaseModule,
-    TypeOrmModule.forFeature([ProfileEntity]),
+    TypeOrmModule.forFeature([
+      ProfileEntity,
+      UserRoleEntity,
+      RoleEntity,
+      RolePermissionEntity,
+      PermissionEntity,
+    ]),
     AuditLogsModule,
     AuthModule,
   ],

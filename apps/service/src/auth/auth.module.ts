@@ -5,7 +5,13 @@ import { PassportModule } from '@nestjs/passport';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import type { SignOptions } from 'jsonwebtoken';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
-import { ProfileEntity } from '../database/entities';
+import {
+  PermissionEntity,
+  ProfileEntity,
+  RoleEntity,
+  RolePermissionEntity,
+  UserRoleEntity,
+} from '../database/entities';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -25,7 +31,13 @@ import { JwtStrategy } from './strategies/jwt.strategy';
         },
       }),
     }),
-    TypeOrmModule.forFeature([ProfileEntity]),
+    TypeOrmModule.forFeature([
+      ProfileEntity,
+      UserRoleEntity,
+      RoleEntity,
+      RolePermissionEntity,
+      PermissionEntity,
+    ]),
     AuditLogsModule,
   ],
   controllers: [AuthController],

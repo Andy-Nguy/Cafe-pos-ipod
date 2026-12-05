@@ -1,4 +1,4 @@
-import { DataSource, In } from 'typeorm';
+import { DataSource, In, Not } from 'typeorm';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AccountStatusEnum, RoleCodeEnum } from '@ipos/shared';
 import {
@@ -14,15 +14,39 @@ import {
   ROLES_PERMISSIONS_MASTER_DATA,
 } from './permissions.master-data';
 
+export interface SeedPermissionsOptions {
+  /**
+   * When true, resets all system roles' permissions to ROLES_PERMISSIONS_MASTER_DATA.
+   * When false (default), preserves runtime permission edits on existing non-super_admin
+   * system roles while still seeding newly created roles and keeping super_admin synced.
+   */
+  syncExistingSystemRoles?: boolean;
+}
+
 /**
  * Idempotently syncs system roles, permissions, and default system role-permission mappings.
  * Custom roles and their permissions are never modified.
+ * Existing non-super_admin system roles preserve runtime permission edits unless
+ * options.syncExistingSystemRoles is true.
  */
-export async function seedPermissions(dataSource: DataSource): Promise<void> {
+export async function seedPermissions(
+  dataSource: DataSource,
+  options?: SeedPermissionsOptions
+): Promise<void> {
+  const syncExistingSystemRoles = options?.syncExistingSystemRoles ?? false;
+
   await dataSource.transaction(async (manager) => {
     const roleRepo = manager.getRepository(RoleEntity);
     const permissionRepo = manager.getRepository(PermissionEntity);
     const rolePermissionRepo = manager.getRepository(RolePermissionEntity);
+
+    const roleCodes = ROLES_MASTER_DATA.map((role) => role.code);
+    const existingRolesBeforeUpsert = await roleRepo.find({
+      where: { code: In(roleCodes) },
+    });
+    const existingRoleCodes = new Set(
+      existingRolesBeforeUpsert.map((role) => role.code)
+    );
 
     await roleRepo.upsert(
       ROLES_MASTER_DATA.map((role) => ({
@@ -45,7 +69,7 @@ export async function seedPermissions(dataSource: DataSource): Promise<void> {
     );
 
     const systemRoles = await roleRepo.find({
-      where: { code: In(ROLES_MASTER_DATA.map((role) => role.code)) },
+      where: { code: In(roleCodes) },
     });
     const allPermissions = await permissionRepo.find({
       where: { code: In(PERMISSIONS_MASTER_DATA.map((perm) => perm.code)) },
@@ -56,10 +80,17 @@ export async function seedPermissions(dataSource: DataSource): Promise<void> {
       allPermissions.map((perm) => [perm.code, perm])
     );
 
-    const systemRoleIds = systemRoles.map((role) => role.id);
-    const existingRolePermissions = systemRoleIds.length
+    const rolesToSync = systemRoles.filter(
+      (role) =>
+        syncExistingSystemRoles ||
+        role.code === RoleCodeEnum.SUPER_ADMIN ||
+        !existingRoleCodes.has(role.code)
+    );
+
+    const rolesToSyncIds = rolesToSync.map((role) => role.id);
+    const existingRolePermissions = rolesToSyncIds.length
       ? await rolePermissionRepo.find({
-          where: { roleId: In(systemRoleIds) },
+          where: { roleId: In(rolesToSyncIds) },
         })
       : [];
 
@@ -72,6 +103,14 @@ export async function seedPermissions(dataSource: DataSource): Promise<void> {
       const role = roleByCode.get(roleCode);
       if (!role) {
         throw new Error(`System role "${roleCode}" was not found after upsert`);
+      }
+
+      const shouldSyncRole =
+        syncExistingSystemRoles ||
+        roleCode === RoleCodeEnum.SUPER_ADMIN ||
+        !existingRoleCodes.has(roleCode);
+      if (!shouldSyncRole) {
+        continue;
       }
 
       const desiredPermissionIds = new Set<number>();
@@ -236,6 +275,13 @@ export async function seedSuperAdmin(
         throw new Error(
           'System role "super_admin" not found. Run seedPermissions() first.'
         );
+      }
+
+      if (createdAuthUser) {
+        await userRoleRepo.delete({
+          userId,
+          roleId: Not(superAdminRole.id),
+        });
       }
 
       await userRoleRepo

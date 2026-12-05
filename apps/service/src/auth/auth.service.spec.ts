@@ -7,7 +7,7 @@ import {
   UnauthorizedException,
   ValidationPipe,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -25,7 +25,15 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { ProfileEntity } from '../database/entities';
+import { validateEnv } from '../config/env.validation';
+import {
+  AuditLogEntity,
+  PermissionEntity,
+  ProfileEntity,
+  RoleEntity,
+  RolePermissionEntity,
+  UserRoleEntity,
+} from '../database/entities';
 import { CheckPermissions } from '../decorators/check-permissions.decorator';
 import { IRequestUser } from '../decorators/current-user.decorator';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
@@ -33,8 +41,10 @@ import { PermissionsGuard } from '../guards/permissions.guard';
 import {
   SUPABASE_ADMIN_CLIENT,
   SUPABASE_AUTH_CLIENT,
+  SupabaseModule,
 } from '../supabase/supabase.module';
 import { AuthController } from './auth.controller';
+import { AuthModule } from './auth.module';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
@@ -951,6 +961,12 @@ describe('AuthService', () => {
           .set('Authorization', `Bearer ${accessToken}`)
           .expect(401);
 
+        // Pre-change refreshToken cookie is also rejected because tokenVersion incremented
+        await request(server)
+          .post('/api/v1/auth/refresh')
+          .set('Cookie', rotatedCookie ?? '')
+          .expect(401);
+
         const newAccessToken = changePwdRes.body.accessToken as string;
         await request(server)
           .get('/api/v1/auth/me')
@@ -1022,6 +1038,69 @@ describe('AuthService', () => {
             path: '/api/v1/auth',
           });
         });
+    });
+
+    it('compiles AuthModule directly and resolves AuthController, AuthService, JwtStrategy, and all RBAC entity repositories', async () => {
+      const originalEnv = process.env;
+      process.env = {
+        ...originalEnv,
+        SUPABASE_URL: 'https://example.supabase.co',
+        SUPABASE_ANON_KEY: 'anon-key',
+        SUPABASE_SERVICE_KEY: 'service-key',
+        JWT_SECRET: ACCESS_SECRET,
+        JWT_REFRESH_SECRET: REFRESH_SECRET,
+        DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/postgres',
+      };
+
+      try {
+        const moduleRef = await Test.createTestingModule({
+          imports: [
+            ConfigModule.forRoot({
+              isGlobal: true,
+              ignoreEnvFile: true,
+              validate: validateEnv,
+            }),
+            SupabaseModule,
+            AuthModule,
+          ],
+        })
+          .overrideProvider(getRepositoryToken(ProfileEntity))
+          .useValue({ findOne: vi.fn(), manager: { transaction: vi.fn() } })
+          .overrideProvider(getRepositoryToken(UserRoleEntity))
+          .useValue({})
+          .overrideProvider(getRepositoryToken(RoleEntity))
+          .useValue({})
+          .overrideProvider(getRepositoryToken(RolePermissionEntity))
+          .useValue({})
+          .overrideProvider(getRepositoryToken(PermissionEntity))
+          .useValue({})
+          .overrideProvider(getRepositoryToken(AuditLogEntity))
+          .useValue({})
+          .overrideProvider(AuditLogsService)
+          .useValue({ record: vi.fn() })
+          .overrideProvider(SUPABASE_ADMIN_CLIENT)
+          .useValue({ auth: { admin: {} } })
+          .overrideProvider(SUPABASE_AUTH_CLIENT)
+          .useValue({ auth: {} })
+          .compile();
+
+        expect(moduleRef.get(AuthController)).toBeInstanceOf(AuthController);
+        expect(moduleRef.get(AuthService)).toBeInstanceOf(AuthService);
+        expect(moduleRef.get(JwtStrategy)).toBeInstanceOf(JwtStrategy);
+        expect(moduleRef.get(getRepositoryToken(ProfileEntity))).toBeDefined();
+        expect(moduleRef.get(getRepositoryToken(UserRoleEntity))).toBeDefined();
+        expect(moduleRef.get(getRepositoryToken(RoleEntity))).toBeDefined();
+        expect(
+          moduleRef.get(getRepositoryToken(RolePermissionEntity))
+        ).toBeDefined();
+        expect(
+          moduleRef.get(getRepositoryToken(PermissionEntity))
+        ).toBeDefined();
+
+        await moduleRef.close();
+      } finally {
+        process.env = originalEnv;
+      }
     });
   });
 });
