@@ -3,6 +3,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
@@ -358,6 +360,35 @@ describe('UsersService', () => {
         'created-auth-uuid'
       );
     });
+
+    it('logs sanitized Supabase error details via Logger.error and throws InternalServerErrorException on unexpected createUser failure', async () => {
+      const { service, profileRepo, roleRepo, supabaseAdmin } = createHarness();
+      const loggerErrorSpy = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      profileRepo.findOne.mockResolvedValue(null);
+      roleRepo.find.mockResolvedValue([makeRoleEntity(4, RoleCodeEnum.CASHIER)]);
+      supabaseAdmin.auth.admin.createUser.mockResolvedValue({
+        data: { user: null },
+        error: { status: 500, message: 'Auth service timeout' },
+      });
+
+      await expect(
+        service.createUser(makeActor(RoleCodeEnum.OWNER), {
+          email: 'staff@cafepos.vn',
+          fullName: 'Staff User',
+          password: 'SecretInitPassword123!',
+          roleIds: [4],
+        })
+      ).rejects.toThrow(InternalServerErrorException);
+
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+      const loggedMessage = String(loggerErrorSpy.mock.calls[0][0]);
+      expect(loggedMessage).toContain('Auth service timeout');
+      expect(loggedMessage).toContain('status=500');
+      expect(loggedMessage).not.toContain('SecretInitPassword123!');
+    });
   });
 
   describe('privilege escalation & self-protection checks', () => {
@@ -615,6 +646,32 @@ describe('UsersService', () => {
         { ban_duration: '876000h' }
       );
     });
+
+    it('logs Supabase error details via Logger.error and throws InternalServerErrorException when updateStatus fails in Supabase', async () => {
+      const { service, profileRepo, supabaseAdmin } = createHarness();
+      const loggerErrorSpy = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      profileRepo.findOne.mockResolvedValueOnce(
+        makeProfileFixture({ id: 'cashier-uuid' })
+      );
+      supabaseAdmin.auth.admin.updateUserById.mockResolvedValueOnce({
+        data: { user: null },
+        error: { status: 502, message: 'Supabase upstream unavailable' },
+      });
+
+      await expect(
+        service.updateStatus(makeActor(RoleCodeEnum.OWNER), 'cashier-uuid', {
+          accountStatus: AccountStatusEnum.INACTIVE,
+        })
+      ).rejects.toThrow(InternalServerErrorException);
+
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+      const loggedMessage = String(loggerErrorSpy.mock.calls[0][0]);
+      expect(loggedMessage).toContain('Supabase upstream unavailable');
+      expect(loggedMessage).toContain('status=502');
+    });
   });
 
   describe('resetPassword', () => {
@@ -671,6 +728,33 @@ describe('UsersService', () => {
       );
       expect(auditPayload).not.toContain('BrandNewPassword123!');
       expect(response.message).toBeTruthy();
+    });
+
+    it('logs Supabase error details without password via Logger.error and throws InternalServerErrorException when resetPassword fails in Supabase', async () => {
+      const { service, profileRepo, supabaseAdmin } = createHarness();
+      const loggerErrorSpy = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      profileRepo.findOne.mockResolvedValueOnce(
+        makeProfileFixture({ id: 'cashier-uuid' })
+      );
+      supabaseAdmin.auth.admin.updateUserById.mockResolvedValueOnce({
+        data: { user: null },
+        error: { status: 500, message: 'Password reset gateway error' },
+      });
+
+      await expect(
+        service.resetPassword(makeActor(RoleCodeEnum.OWNER), 'cashier-uuid', {
+          newPassword: 'SuperSecretNewPassword123!',
+        })
+      ).rejects.toThrow(InternalServerErrorException);
+
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+      const loggedMessage = String(loggerErrorSpy.mock.calls[0][0]);
+      expect(loggedMessage).toContain('Password reset gateway error');
+      expect(loggedMessage).toContain('status=500');
+      expect(loggedMessage).not.toContain('SuperSecretNewPassword123!');
     });
   });
 
@@ -855,6 +939,14 @@ describe('UsersService', () => {
       expect(validQuery.limit).toBe(15);
       expect(validQuery.roleId).toBe(4);
       expect(validQuery.search).toBeUndefined();
+
+      const emptyNumericQuery = await pipe.transform(
+        { page: '', limit: '  ', roleId: '' },
+        { type: 'query', metatype: QueryUsersDto }
+      );
+      expect(emptyNumericQuery.page).toBeUndefined();
+      expect(emptyNumericQuery.limit).toBeUndefined();
+      expect(emptyNumericQuery.roleId).toBeUndefined();
     });
   });
 });

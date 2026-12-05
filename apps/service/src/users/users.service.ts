@@ -153,6 +153,7 @@ export class UsersService {
           'Email đã tồn tại trên hệ thống xác thực'
         );
       }
+      this.logSupabaseError('createUser', email, error);
       throw new InternalServerErrorException(
         'Không thể tạo tài khoản người dùng, vui lòng thử lại sau'
       );
@@ -291,6 +292,7 @@ export class UsersService {
       });
 
     if (banError) {
+      this.logSupabaseError('updateStatus', `user ${targetUserId}`, banError);
       throw new InternalServerErrorException(
         'Không thể cập nhật trạng thái tài khoản, vui lòng thử lại sau'
       );
@@ -403,6 +405,7 @@ export class UsersService {
       });
 
     if (updateError) {
+      this.logSupabaseError('resetPassword', `user ${targetUserId}`, updateError);
       throw new InternalServerErrorException(
         'Không thể đặt lại mật khẩu, vui lòng thử lại sau'
       );
@@ -555,6 +558,19 @@ export class UsersService {
     return status === AccountStatusEnum.INACTIVE
       ? PERMANENT_BAN_DURATION
       : UNBAN_DURATION;
+  }
+
+  private logSupabaseError(
+    operation: string,
+    target: string,
+    error?: { message?: string; status?: number } | null
+  ): void {
+    const statusPart =
+      error?.status !== undefined ? ` (status=${error.status})` : '';
+    const messagePart = error?.message ?? 'Missing user payload from Supabase';
+    this.logger.error(
+      `Supabase ${operation} failed for ${target}${statusPart}: ${messagePart}`
+    );
   }
 
   private async compensateSupabaseDelete(userId: string): Promise<void> {

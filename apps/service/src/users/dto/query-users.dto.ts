@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AccountStatusEnum } from '@ipos/shared';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 const emptyStringToUndefined = ({ value }: { value: unknown }) => {
@@ -11,13 +11,24 @@ const emptyStringToUndefined = ({ value }: { value: unknown }) => {
   return trimmed === '' ? undefined : trimmed;
 };
 
+const emptyStringToUndefinedNumber = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : Number(trimmed);
+  }
+  return value;
+};
+
 /**
  * Query parameters for paginated user listing and filtering.
  */
 export class QueryUsersDto {
   @ApiPropertyOptional({ default: 1, minimum: 1, description: 'Trang hiện tại' })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(emptyStringToUndefinedNumber)
   @IsInt()
   @Min(1)
   page?: number;
@@ -29,7 +40,7 @@ export class QueryUsersDto {
     description: 'Số bản ghi mỗi trang',
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(emptyStringToUndefinedNumber)
   @IsInt()
   @Min(1)
   @Max(100)
@@ -59,7 +70,7 @@ export class QueryUsersDto {
     description: 'Lọc theo ID vai trò',
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(emptyStringToUndefinedNumber)
   @IsInt()
   @Min(1)
   roleId?: number;
