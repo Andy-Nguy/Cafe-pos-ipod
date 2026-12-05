@@ -106,7 +106,7 @@ Expected: FAIL (module not found)
 - [ ] **Step 4: Implement `env.validation.ts`, `permissions.master-data.ts`, `rbac.seed.ts`, and wire `validate` in `AppModule`**
 
 - `env.validation.ts`: validate `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_KEY`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL` (or `DB_HOST`).
-- `permissions.master-data.ts`: define the 5 system roles (Vietnamese `displayName`, `description`), 15 permissions (Vietnamese `displayName`, `category`), and default role-permission mapping (`owner` gets all except if restricted, `manager` gets `VIEW_USER_LIST`, `CREATE_USER`, `UPDATE_USER`, `DISABLE_USER`, `RESET_USER_PASSWORD`, `ASSIGN_USER_ROLE`, `VIEW_ROLE_LIST`, `ASSIGN_CUSTOM_ROLE_MEMBER`).
+- `permissions.master-data.ts`: define the 5 system roles (Vietnamese `displayName`, `description`), 12 permissions (Vietnamese `displayName`, `category`: 6 user, 5 role — `VIEW_ROLE_LIST`, `CREATE_ROLE`, `UPDATE_ROLE`, `DELETE_ROLE`, `ASSIGN_ROLE_PERMISSIONS`, 1 audit), and default role-permission mapping (`owner` gets all, `manager` gets `VIEW_USER_LIST`, `CREATE_USER`, `UPDATE_USER`, `DISABLE_USER`, `RESET_USER_PASSWORD`, `ASSIGN_USER_ROLE`, `VIEW_ROLE_LIST`).
 - `rbac.seed.ts`: idempotent `seedPermissions` (upsert roles, permissions, sync `role_permissions`) and `seedSuperAdmin` (find or create in `supabaseAdmin.auth.admin`, upsert `profiles`, ensure `super_admin` role in `user_roles`).
 
 - [ ] **Step 5: Run test to verify it passes**
@@ -304,7 +304,7 @@ git commit -m "feat(users): add user provisioning, status ban, role assignment, 
 
 ---
 
-### Task 7: Roles & Permissions Module (Vietnamese Custom Roles + Matrix)
+### Task 7: Roles & Permissions Module (Unified Roles + Vietnamese Matrix)
 
 **Files:**
 - Create: `apps/service/src/roles/utils/slugify-vi.ts`
@@ -330,7 +330,7 @@ Cover:
 1. `slugifyVietnameseRoleCode("Thu ngân ca tối")` -> `"thu_ngan_ca_toi"` (handles `đ`/`Đ` and all Vietnamese diacritics).
 2. `createRole`: throws `ConflictException` if generated `code` already exists.
 3. `deleteRole`: throws `ForbiddenException`/`BadRequestException` if `isSystem === true`; throws `ConflictException` if any `user_roles` rows reference the role.
-4. `assignPermissions`: requires `ASSIGN_SYSTEM_ROLE_PERMISSION` for system roles and `ASSIGN_CUSTOM_ROLE_PERMISSION` for custom roles; prevents non-`super_admin` from editing `super_admin` permissions.
+4. `assignPermissions`: requires `ASSIGN_ROLE_PERMISSIONS` (`PUT /roles/:id/permissions`), prevents non-`super_admin` from editing `super_admin` permissions; `PUT /roles/:id/members` uses `ASSIGN_USER_ROLE` and enforces role hierarchy.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -423,7 +423,7 @@ git commit -m "feat(client): add in-memory tokenStore, 401 refresh queue, AuthCo
 
 - [ ] **Step 2: Implement `LoginPage.tsx` (plus forced/optional Change Password modal when `mustChangePassword` is true), `ForbiddenPage.tsx`, and `PosPlaceholderPage.tsx`**
 
-- [ ] **Step 3: Implement `UsersPage.tsx`, `RolePermissionPage.tsx` (System vs Custom role tabs, Vietnamese permission matrix by category, member assignment), and `AuditLogsPage.tsx`**
+- [ ] **Step 3: Implement `UsersPage.tsx`, `RolePermissionPage.tsx` (Unified role list with `isSystem` delete protection badge, Vietnamese permission matrix by category, member assignment), and `AuditLogsPage.tsx`**
 
 - [ ] **Step 4: Wire routes in `apps/client/src/App.tsx` with `BrowserRouter`**
 
@@ -442,5 +442,5 @@ git commit -m "feat(client): add Sprint 1 Login, Users, Roles & Permissions, Aud
 ---
 
 ## Self-Review Checklist
-- Spec coverage: All 5 DB tables + `audit_logs` + RLS + trigger (Task 1), 5 system roles + 15 permissions + idempotent seed (Task 2), `AuditLogs` (Task 3), Global `JwtAuthGuard` + `PermissionsGuard` (Task 4), `AuthController/Service` with Stateless Refresh Cookie (Task 5), `UsersController/Service` with hierarchy checks (Task 6), `Roles` & `Permissions` with Vietnamese slug (Task 7), React Auth + 401 Queue + 4-layer RBAC UI (Tasks 8–9).
+- Spec coverage: All 5 DB tables + `audit_logs` + RLS + trigger (Task 1), 5 system roles + 12 simplified permissions + idempotent seed (Task 2), `AuditLogs` (Task 3), Global `JwtAuthGuard` + `PermissionsGuard` (Task 4), `AuthController/Service` with Stateless Refresh Cookie (Task 5), `UsersController/Service` with hierarchy checks (Task 6), `Roles` & `Permissions` with Vietnamese slug and unified permissions (Task 7), React Auth + 401 Queue + 4-layer RBAC UI (Tasks 8–9).
 - No invented features outside spec (no PIN login, no OAuth, no Sprint 2+ POS/Menu/Inventory modules).
