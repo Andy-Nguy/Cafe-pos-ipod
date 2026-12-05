@@ -220,6 +220,10 @@ export class UsersService {
     dto: UpdateUserDto,
     ipAddress?: string | null
   ): Promise<IUserProfile> {
+    if (dto.fullName === null) {
+      throw new BadRequestException('Họ tên không hợp lệ');
+    }
+
     const targetProfile = await this.loadProfileOrThrow(targetUserId);
     assertCanManageUser(currentUser, this.extractTargetRoles(targetProfile));
 
@@ -415,34 +419,43 @@ export class UsersService {
     const previousMustChangePassword = targetProfile.mustChangePassword;
     const nextTokenVersion = previousTokenVersion + 1;
 
-    await this.dataSource.transaction(async (manager) => {
-      const txProfileRepo = manager.getRepository(ProfileEntity);
-      await txProfileRepo.update(
-        { id: targetUserId },
-        {
-          tokenVersion: nextTokenVersion,
-          mustChangePassword: true,
-        }
-      );
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        const txProfileRepo = manager.getRepository(ProfileEntity);
+        await txProfileRepo.update(
+          { id: targetUserId },
+          {
+            tokenVersion: nextTokenVersion,
+            mustChangePassword: true,
+          }
+        );
 
-      await this.auditLogsService.record({
-        actorUserId: currentUser.userId,
-        action: 'USER_RESET_PASSWORD',
-        summary: `Đặt lại mật khẩu cho nhân viên ${targetProfile.fullName}`,
-        entityType: 'profile',
-        entityId: targetUserId,
-        beforeJson: {
-          tokenVersion: previousTokenVersion,
-          mustChangePassword: previousMustChangePassword,
-        },
-        afterJson: {
-          tokenVersion: nextTokenVersion,
-          mustChangePassword: true,
-        },
-        ipAddress: ipAddress ?? null,
-        manager,
+        await this.auditLogsService.record({
+          actorUserId: currentUser.userId,
+          action: 'USER_RESET_PASSWORD',
+          summary: `Đặt lại mật khẩu cho nhân viên ${targetProfile.fullName}`,
+          entityType: 'profile',
+          entityId: targetUserId,
+          beforeJson: {
+            tokenVersion: previousTokenVersion,
+            mustChangePassword: previousMustChangePassword,
+          },
+          afterJson: {
+            tokenVersion: nextTokenVersion,
+            mustChangePassword: true,
+          },
+          ipAddress: ipAddress ?? null,
+          manager,
+        });
       });
-    });
+    } catch (dbError) {
+      const message =
+        dbError instanceof Error ? dbError.message : String(dbError);
+      this.logger.error(
+        `Failed to sync profile/audit log after resetting password for user ${targetUserId}: ${message}`
+      );
+      throw dbError;
+    }
 
     return { message: 'Đặt lại mật khẩu thành công' };
   }

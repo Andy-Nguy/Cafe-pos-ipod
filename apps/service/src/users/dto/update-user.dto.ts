@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 
 /**
@@ -16,7 +17,7 @@ export class UpdateUserDto implements IUpdateUserDto {
     example: 'Nguyễn Văn B',
     description: 'Họ và tên nhân viên',
   })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Họ tên không hợp lệ' })
   @IsNotEmpty({ message: 'Họ tên không được để trống' })

@@ -756,6 +756,35 @@ describe('UsersService', () => {
       expect(loggedMessage).toContain('status=500');
       expect(loggedMessage).not.toContain('SuperSecretNewPassword123!');
     });
+
+    it('logs Logger.error without password and rethrows when DB transaction throws after Supabase password update', async () => {
+      const { service, profileRepo, txProfileRepo, supabaseAdmin } =
+        createHarness();
+      const loggerErrorSpy = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      profileRepo.findOne.mockResolvedValueOnce(
+        makeProfileFixture({ id: 'cashier-uuid' })
+      );
+      txProfileRepo.update.mockRejectedValueOnce(new Error('DB write failure'));
+
+      await expect(
+        service.resetPassword(makeActor(RoleCodeEnum.OWNER), 'cashier-uuid', {
+          newPassword: 'SecretPasswordAfterDbFail123!',
+        })
+      ).rejects.toThrow('DB write failure');
+
+      expect(supabaseAdmin.auth.admin.updateUserById).toHaveBeenCalledWith(
+        'cashier-uuid',
+        { password: 'SecretPasswordAfterDbFail123!' }
+      );
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+      const loggedMessage = String(loggerErrorSpy.mock.calls[0][0]);
+      expect(loggedMessage).toContain('cashier-uuid');
+      expect(loggedMessage).toContain('DB write failure');
+      expect(loggedMessage).not.toContain('SecretPasswordAfterDbFail123!');
+    });
   });
 
   describe('findAll & findOne & updateUser', () => {
@@ -837,6 +866,18 @@ describe('UsersService', () => {
         })
       );
       expect(result.fullName).toBe('Nguyễn Văn Mới');
+    });
+
+    it('throws BadRequestException when updateUser is called directly with fullName = null', async () => {
+      const { service, profileRepo } = createHarness();
+
+      await expect(
+        service.updateUser(makeActor(RoleCodeEnum.MANAGER), 'cashier-uuid', {
+          fullName: null as unknown as string,
+        })
+      ).rejects.toThrow(BadRequestException);
+
+      expect(profileRepo.findOne).not.toHaveBeenCalled();
     });
   });
 
@@ -930,6 +971,19 @@ describe('UsersService', () => {
       );
       expect(validUpdate.fullName).toBe('Tên Mới');
       expect(validUpdate.phone).toBeNull();
+
+      const validNullPhoneUpdate = await pipe.transform(
+        { phone: null },
+        { type: 'body', metatype: UpdateUserDto }
+      );
+      expect(validNullPhoneUpdate.phone).toBeNull();
+
+      await expect(
+        pipe.transform(
+          { fullName: null },
+          { type: 'body', metatype: UpdateUserDto }
+        )
+      ).rejects.toThrow(BadRequestException);
 
       const validQuery = await pipe.transform(
         { page: '2', limit: '15', roleId: '4', search: '  ' },
