@@ -377,7 +377,7 @@ type UserModalState =
  */
 export function UsersPage() {
   const { message } = App.useApp();
-  const { user: currentUser, hasPermission } = useAuth();
+  const { user: currentUser, hasPermission, refreshProfile } = useAuth();
 
   const [users, setUsers] = useState<IUserProfile[]>([]);
   const [roles, setRoles] = useState<IRoleDetail[]>([]);
@@ -399,20 +399,20 @@ export function UsersPage() {
   const canLoadRoles = hasPermission([PermissionCodeEnum.VIEW_ROLE_LIST]);
 
   useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === appliedSearch) {
+      return;
+    }
+
     const timer = window.setTimeout(() => {
-      const trimmed = searchInput.trim();
-      setAppliedSearch((prev) => {
-        if (prev !== trimmed) {
-          setPage(1);
-        }
-        return trimmed;
-      });
+      setAppliedSearch(trimmed);
+      setPage(1);
     }, 300);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [searchInput]);
+  }, [searchInput, appliedSearch]);
 
   useEffect(() => {
     let ignore = false;
@@ -513,6 +513,9 @@ export function UsersPage() {
         fullName: values.fullName.trim(),
         phone: values.phone?.trim() || null,
       });
+      if (modalState.user.id === currentUser?.id) {
+        await refreshProfile().catch(() => undefined);
+      }
       message.success('Cập nhật thông tin nhân viên thành công');
       setModalState(null);
       triggerReload();
@@ -534,6 +537,9 @@ export function UsersPage() {
     setIsSubmitting(true);
     try {
       await usersApi.assignRoles(modalState.user.id, values.roleIds);
+      if (modalState.user.id === currentUser?.id) {
+        await refreshProfile().catch(() => undefined);
+      }
       message.success('Cập nhật vai trò nhân viên thành công');
       setModalState(null);
       triggerReload();

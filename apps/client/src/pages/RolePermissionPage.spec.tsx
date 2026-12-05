@@ -162,6 +162,9 @@ describe('RolePermissionPage, UsersPage, AuditLogsPage & AppRoutes', () => {
       expect(screen.getByText('4/4 đã bật')).toBeInTheDocument();
       expect(screen.getAllByText('2/2')).toHaveLength(2);
       expect(
+        screen.getByRole('button', { name: /Thành viên \(1\)/i })
+      ).toBeInTheDocument();
+      expect(
         screen.queryByRole('button', { name: /\bXóa$/i })
       ).not.toBeInTheDocument();
 
@@ -261,6 +264,9 @@ describe('RolePermissionPage, UsersPage, AuditLogsPage & AppRoutes', () => {
 
       expect(await screen.findByText('VAI TRÒ — 2')).toBeInTheDocument();
       expect(
+        screen.queryByRole('button', { name: /Thành viên/i })
+      ).not.toBeInTheDocument();
+      expect(
         screen.queryByRole('button', { name: /Tạo vai trò/i })
       ).not.toBeInTheDocument();
       expect(
@@ -272,6 +278,46 @@ describe('RolePermissionPage, UsersPage, AuditLogsPage & AppRoutes', () => {
       for (const sw of switches) {
         expect(sw).toBeDisabled();
       }
+    });
+
+    it('calls refreshProfile() when saving permissions on a role the current user belongs to', async () => {
+      const user = userEvent.setup();
+      const currentUser = makeCurrentUser();
+      vi.spyOn(authApi, 'refresh').mockResolvedValue({
+        accessToken: 'token-1',
+        user: currentUser,
+      });
+      const getMeSpy = vi.spyOn(authApi, 'getMe').mockResolvedValue({
+        ...currentUser,
+        permissions: [
+          PermissionCodeEnum.VIEW_USER_LIST,
+          PermissionCodeEnum.VIEW_ROLE_LIST,
+          PermissionCodeEnum.ASSIGN_ROLE_PERMISSIONS,
+        ],
+      });
+      vi.spyOn(rolesApi, 'findAll').mockResolvedValue(MOCK_ROLES);
+      vi.spyOn(rolesApi, 'getPermissions').mockResolvedValue(MOCK_PERMISSIONS);
+      vi.spyOn(rolesApi, 'assignPermissions').mockResolvedValue({
+        ...MOCK_ROLES[0],
+        permissions: [
+          PermissionCodeEnum.VIEW_USER_LIST,
+          PermissionCodeEnum.VIEW_ROLE_LIST,
+          PermissionCodeEnum.ASSIGN_ROLE_PERMISSIONS,
+        ],
+      });
+
+      renderWithProviders(<RolePermissionPage />);
+
+      expect(await screen.findByText('VAI TRÒ — 2')).toBeInTheDocument();
+      // Current user belongs to role 1 ("Chủ quán"), selected by default
+      await user.click(
+        screen.getByRole('switch', { name: 'Tạo nhân viên mới' })
+      );
+      await user.click(screen.getByRole('button', { name: /\bLưu$/i }));
+
+      await waitFor(() => {
+        expect(getMeSpy).toHaveBeenCalledTimes(1);
+      });
     });
   });
 

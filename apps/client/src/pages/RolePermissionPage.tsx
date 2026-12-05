@@ -286,7 +286,7 @@ interface PermissionCategoryGroup {
  */
 export function RolePermissionPage() {
   const { message } = App.useApp();
-  const { user, hasPermission } = useAuth();
+  const { user, hasPermission, refreshProfile } = useAuth();
 
   const [roles, setRoles] = useState<IRoleDetail[]>([]);
   const [permissions, setPermissions] = useState<IPermissionInfo[]>([]);
@@ -463,6 +463,9 @@ export function RolePermissionPage() {
         prev.map((role) => (role.id === updatedRole.id ? updatedRole : role))
       );
       setDraftCodes([...updatedRole.permissions]);
+      if (user?.roles.some((role) => role.id === selectedRole.id)) {
+        await refreshProfile().catch(() => undefined);
+      }
       message.success('Cập nhật phân quyền thành công');
     } catch (error) {
       message.error(
@@ -504,6 +507,9 @@ export function RolePermissionPage() {
       setRoles((prev) =>
         prev.map((role) => (role.id === updated.id ? updated : role))
       );
+      if (user?.roles.some((role) => role.id === selectedRole.id)) {
+        await refreshProfile().catch(() => undefined);
+      }
       message.success('Cập nhật vai trò thành công');
       setModalMode(null);
     } catch (error) {
@@ -622,13 +628,17 @@ export function RolePermissionPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      icon={<TeamOutlined />}
-                      onClick={() => setModalMode('members')}
-                      className="!rounded-xl !border-[#EAE6DF]"
+                    <PermissionGuard
+                      requiredPermissions={[PermissionCodeEnum.VIEW_USER_LIST]}
                     >
-                      Thành viên ({selectedRole.memberCount ?? 0})
-                    </Button>
+                      <Button
+                        icon={<TeamOutlined />}
+                        onClick={() => setModalMode('members')}
+                        className="!rounded-xl !border-[#EAE6DF]"
+                      >
+                        Thành viên ({selectedRole.memberCount ?? 0})
+                      </Button>
+                    </PermissionGuard>
 
                     <PermissionGuard
                       requiredPermissions={[PermissionCodeEnum.CREATE_ROLE]}
