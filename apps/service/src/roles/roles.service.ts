@@ -78,11 +78,6 @@ export class RolesService {
     const code = slugifyVietnameseRoleCode(displayName);
     const description = this.normalizeOptionalDescription(dto.description);
 
-    const existing = await this.roleRepo.findOne({ where: { code } });
-    if (existing) {
-      throw new ConflictException('Mã vai trò đã tồn tại trong hệ thống');
-    }
-
     const permissions = await this.resolveAndValidatePermissions(
       dto.permissionCodes ?? []
     );
@@ -93,14 +88,27 @@ export class RolesService {
       const txRoleRepo = manager.getRepository(RoleEntity);
       const txRolePermRepo = manager.getRepository(RolePermissionEntity);
 
-      const createdRole = await txRoleRepo.save(
-        txRoleRepo.create({
-          code,
-          displayName,
-          description,
-          isSystem: false,
-        })
-      );
+      const existing = await txRoleRepo.findOne({ where: { code } });
+      if (existing) {
+        throw new ConflictException('Vai trò với mã này đã tồn tại');
+      }
+
+      let createdRole: RoleEntity;
+      try {
+        createdRole = await txRoleRepo.save(
+          txRoleRepo.create({
+            code,
+            displayName,
+            description,
+            isSystem: false,
+          })
+        );
+      } catch (error) {
+        if (this.isUniqueConstraintViolation(error)) {
+          throw new ConflictException('Vai trò với mã này đã tồn tại');
+        }
+        throw error;
+      }
       createdRoleId = createdRole.id;
 
       if (permissions.length > 0) {
@@ -143,6 +151,10 @@ export class RolesService {
   ): Promise<IRoleDetail> {
     const role = await this.loadRoleOrThrow(roleId);
     assertCanAssignRoles(currentUser, [role.code]);
+
+    if (dto.displayName === null) {
+      throw new BadRequestException('Tên vai trò không hợp lệ');
+    }
 
     const nextDisplayName =
       dto.displayName !== undefined ? dto.displayName.trim() : role.displayName;
@@ -200,15 +212,22 @@ export class RolesService {
       );
     }
 
-    const memberCount = await this.userRoleRepo.count({ where: { roleId } });
-    if (memberCount > 0) {
-      throw new ConflictException(
-        'Không thể xóa vai trò đang có nhân viên sử dụng'
-      );
-    }
-
     await this.dataSource.transaction(async (manager) => {
       const txRoleRepo = manager.getRepository(RoleEntity);
+      const txUserRoleRepo = manager.getRepository(UserRoleEntity);
+
+      const memberCount = await txUserRoleRepo
+        .createQueryBuilder('userRole')
+        .innerJoin('userRole.user', 'profile', 'profile.deletedAt IS NULL')
+        .where('userRole.roleId = :roleId', { roleId })
+        .getCount();
+
+      if (memberCount > 0) {
+        throw new ConflictException(
+          'Không thể xóa vai trò đang có nhân viên sử dụng'
+        );
+      }
+
       await txRoleRepo.delete({ id: roleId });
 
       await this.auditLogsService.record({
@@ -301,9 +320,11 @@ export class RolesService {
       throw new BadRequestException('Một hoặc nhiều nhân viên không tồn tại');
     }
 
-    const existingUserRoles = await this.userRoleRepo.find({
-      where: { roleId },
-    });
+    const existingUserRoles = await this.userRoleRepo
+      .createQueryBuilder('userRole')
+      .innerJoin('userRole.user', 'profile', 'profile.deletedAt IS NULL')
+      .where('userRole.roleId = :roleId', { roleId })
+      .getMany();
     const existingUserIds = Array.from(
       new Set(existingUserRoles.map((ur) => ur.userId))
     );
@@ -343,11 +364,35 @@ export class RolesService {
 
     await this.dataSource.transaction(async (manager) => {
       const txUserRoleRepo = manager.getRepository(UserRoleEntity);
-      await txUserRoleRepo.delete({ roleId });
 
-      if (uniqueUserIds.length > 0) {
+      if (removedUserIds.length > 0) {
+        const otherRoleRows = await txUserRoleRepo
+          .createQueryBuilder('userRole')
+          .select('userRole.userId', 'userId')
+          .where('userRole.userId IN (:...removedUserIds)', { removedUserIds })
+          .andWhere('userRole.roleId != :roleId', { roleId })
+          .getRawMany<{ userId: string }>();
+
+        const usersWithOtherRoles = new Set(
+          otherRoleRows.map((row) => row.userId)
+        );
+        for (const removedUserId of removedUserIds) {
+          if (!usersWithOtherRoles.has(removedUserId)) {
+            throw new ConflictException(
+              'Không thể gỡ vai trò duy nhất của nhân viên'
+            );
+          }
+        }
+
+        await txUserRoleRepo.delete({
+          roleId,
+          userId: In(removedUserIds),
+        });
+      }
+
+      if (addedUserIds.length > 0) {
         await txUserRoleRepo.insert(
-          uniqueUserIds.map((userId) => ({ userId, roleId }))
+          addedUserIds.map((userId) => ({ userId, roleId }))
         );
       }
 
@@ -464,6 +509,17 @@ export class RolesService {
             ? String(role.updatedAt)
             : undefined,
     };
+  }
+
+  private isUniqueConstraintViolation(error: unknown): boolean {
+    if (!error || typeof error !== 'object') {
+      return false;
+    }
+    const record = error as {
+      code?: unknown;
+      driverError?: { code?: unknown };
+    };
+    return record.code === '23505' || record.driverError?.code === '23505';
   }
 
   private normalizeOptionalDescription(

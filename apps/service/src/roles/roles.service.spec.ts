@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { PermissionCodeEnum, RoleCodeEnum } from '@ipos/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryFailedError } from 'typeorm';
 import {
   PermissionEntity,
   ProfileEntity,
@@ -139,7 +140,18 @@ describe('RolesService', () => {
       addSelect: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockResolvedValue([]),
+      getMany: vi.fn().mockResolvedValue([]),
+      getCount: vi.fn().mockResolvedValue(0),
+    };
+
+    const txUserRoleQb = {
+      select: vi.fn().mockReturnThis(),
+      innerJoin: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
       getRawMany: vi.fn().mockResolvedValue([]),
       getCount: vi.fn().mockResolvedValue(0),
     };
@@ -164,6 +176,7 @@ describe('RolesService', () => {
     };
 
     const txRoleRepo = {
+      findOne: vi.fn().mockResolvedValue(null),
       create: vi.fn((data: Partial<RoleEntity>) => data as RoleEntity),
       save: vi.fn(async (entity: RoleEntity) => ({
         ...entity,
@@ -183,6 +196,7 @@ describe('RolesService', () => {
     const txUserRoleRepo = {
       delete: vi.fn().mockResolvedValue({ affected: 1 }),
       insert: vi.fn().mockResolvedValue({}),
+      createQueryBuilder: vi.fn().mockReturnValue(txUserRoleQb),
     };
 
     const txManager = {
@@ -226,6 +240,7 @@ describe('RolesService', () => {
       permissionRepo,
       userRoleRepo,
       userRoleQb,
+      txUserRoleQb,
       profileRepo,
       txRoleRepo,
       txRolePermRepo,
@@ -295,12 +310,34 @@ describe('RolesService', () => {
   });
 
   describe('createRole', () => {
-    it('throws ConflictException if generated code already exists', async () => {
-      const { service, roleRepo } = createHarness();
+    it('throws ConflictException if generated code already exists inside transaction', async () => {
+      const { service, txRoleRepo } = createHarness();
       const actor = makeActor(RoleCodeEnum.OWNER);
 
-      roleRepo.findOne.mockResolvedValue(
+      txRoleRepo.findOne.mockResolvedValue(
         makeRoleEntity({ id: 9, code: 'thu_ngan_ca_toi' })
+      );
+
+      await expect(
+        service.createRole(actor, {
+          displayName: 'Thu ngân ca tối',
+        })
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('maps PostgreSQL 23505 unique constraint violation on save to ConflictException', async () => {
+      const { service, txRoleRepo } = createHarness();
+      const actor = makeActor(RoleCodeEnum.OWNER);
+
+      txRoleRepo.findOne.mockResolvedValue(null);
+      txRoleRepo.save.mockRejectedValue(
+        new QueryFailedError(
+          'INSERT INTO roles ...',
+          [],
+          Object.assign(new Error('duplicate key value violates unique constraint'), {
+            code: '23505',
+          })
+        )
       );
 
       await expect(
@@ -344,20 +381,18 @@ describe('RolesService', () => {
       const p1 = makePermissionEntity(1, PermissionCodeEnum.VIEW_USER_LIST);
       const p2 = makePermissionEntity(2, PermissionCodeEnum.VIEW_ROLE_LIST);
 
-      roleRepo.findOne
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(
-          makeRoleEntity(
-            {
-              id: 10,
-              code: 'thu_ngan_ca_toi',
-              displayName: 'Thu ngân ca tối',
-              description: 'Ca 18h-22h',
-              isSystem: false,
-            },
-            [p1, p2]
-          )
-        );
+      roleRepo.findOne.mockResolvedValueOnce(
+        makeRoleEntity(
+          {
+            id: 10,
+            code: 'thu_ngan_ca_toi',
+            displayName: 'Thu ngân ca tối',
+            description: 'Ca 18h-22h',
+            isSystem: false,
+          },
+          [p1, p2]
+        )
+      );
       permissionRepo.find.mockResolvedValue([p1, p2]);
 
       const result = await service.createRole(
@@ -422,6 +457,26 @@ describe('RolesService', () => {
       await expect(
         service.updateRole(owner, 1, { displayName: 'Renamed' })
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('throws BadRequestException instead of TypeError if displayName is null in service call', async () => {
+      const { service, roleRepo } = createHarness();
+      const owner = makeActor(RoleCodeEnum.OWNER);
+
+      roleRepo.findOne.mockResolvedValue(
+        makeRoleEntity({
+          id: 6,
+          code: 'thu_ngan_ca_toi',
+          displayName: 'Thu ngân ca tối',
+          isSystem: false,
+        })
+      );
+
+      await expect(
+        service.updateRole(owner, 6, {
+          displayName: null as unknown as string,
+        })
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('updates displayName and description without changing code and records ROLE_UPDATE', async () => {
@@ -503,8 +558,8 @@ describe('RolesService', () => {
       );
     });
 
-    it('throws ConflictException when custom role still has members in user_roles', async () => {
-      const { service, roleRepo, userRoleRepo } = createHarness();
+    it('throws ConflictException when custom role still has active members in user_roles (checked inside transaction)', async () => {
+      const { service, roleRepo, txUserRoleQb, txRoleRepo } = createHarness();
       const owner = makeActor(RoleCodeEnum.OWNER);
 
       roleRepo.findOne.mockResolvedValue(
@@ -515,18 +570,24 @@ describe('RolesService', () => {
           isSystem: false,
         })
       );
-      userRoleRepo.count.mockResolvedValue(3);
+      txUserRoleQb.getCount.mockResolvedValue(3);
 
       await expect(service.deleteRole(owner, 7)).rejects.toThrow(
         ConflictException
       );
+      expect(txUserRoleQb.innerJoin).toHaveBeenCalledWith(
+        'userRole.user',
+        'profile',
+        'profile.deletedAt IS NULL'
+      );
+      expect(txRoleRepo.delete).not.toHaveBeenCalled();
     });
 
-    it('deletes empty custom role and writes ROLE_DELETE audit log inside transaction', async () => {
+    it('deletes custom role when only soft-deleted users hold user_roles rows (active count === 0) and writes ROLE_DELETE audit log', async () => {
       const {
         service,
         roleRepo,
-        userRoleRepo,
+        txUserRoleQb,
         txRoleRepo,
         txManager,
         auditLogsService,
@@ -542,10 +603,15 @@ describe('RolesService', () => {
           isSystem: false,
         })
       );
-      userRoleRepo.count.mockResolvedValue(0);
+      txUserRoleQb.getCount.mockResolvedValue(0);
 
       const res = await service.deleteRole(owner, 7, '10.0.0.3');
 
+      expect(txUserRoleQb.innerJoin).toHaveBeenCalledWith(
+        'userRole.user',
+        'profile',
+        'profile.deletedAt IS NULL'
+      );
       expect(txRoleRepo.delete).toHaveBeenCalledWith({ id: 7 });
       expect(auditLogsService.record).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -727,7 +793,7 @@ describe('RolesService', () => {
     });
 
     it('forbids caller from adding or removing themselves from role membership', async () => {
-      const { service, roleRepo, profileRepo, userRoleRepo } = createHarness();
+      const { service, roleRepo, profileRepo, userRoleQb } = createHarness();
       const owner = makeActor(RoleCodeEnum.OWNER, 'owner-uuid');
 
       roleRepo.findOne.mockResolvedValue(
@@ -736,7 +802,7 @@ describe('RolesService', () => {
       profileRepo.find.mockResolvedValue([
         makeProfile('owner-uuid', [RoleCodeEnum.OWNER]),
       ]);
-      userRoleRepo.find.mockResolvedValue([]);
+      userRoleQb.getMany.mockResolvedValue([]);
 
       await expect(
         service.assignMembers(owner, 4, { userIds: ['owner-uuid'] })
@@ -744,7 +810,7 @@ describe('RolesService', () => {
 
       // Removing self when currently assigned is also forbidden
       profileRepo.find.mockResolvedValue([]);
-      userRoleRepo.find.mockResolvedValue([
+      userRoleQb.getMany.mockResolvedValue([
         { userId: 'owner-uuid', roleId: 4 },
       ]);
 
@@ -754,7 +820,7 @@ describe('RolesService', () => {
     });
 
     it('enforces role hierarchy (assertCanManageUser) for affected users being added or removed', async () => {
-      const { service, roleRepo, profileRepo, userRoleRepo } = createHarness();
+      const { service, roleRepo, profileRepo, userRoleQb } = createHarness();
       const manager = makeActor(RoleCodeEnum.MANAGER, 'manager-uuid');
 
       roleRepo.findOne.mockResolvedValue(
@@ -764,20 +830,40 @@ describe('RolesService', () => {
       profileRepo.find.mockResolvedValue([
         makeProfile('owner-target', [RoleCodeEnum.OWNER]),
       ]);
-      userRoleRepo.find.mockResolvedValue([]);
+      userRoleQb.getMany.mockResolvedValue([]);
 
       await expect(
         service.assignMembers(manager, 4, { userIds: ['owner-target'] })
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('replaces user_roles in transaction and records ROLE_MEMBER_ASSIGN audit log', async () => {
+    it('rejects removing a user whose only assigned role is this role', async () => {
+      const { service, roleRepo, profileRepo, userRoleQb, txUserRoleQb, txUserRoleRepo } =
+        createHarness();
+      const owner = makeActor(RoleCodeEnum.OWNER, 'owner-uuid');
+
+      roleRepo.findOne.mockResolvedValue(
+        makeRoleEntity({ id: 4, code: RoleCodeEnum.CASHIER, isSystem: true })
+      );
+      userRoleQb.getMany.mockResolvedValue([{ userId: 'sole-user', roleId: 4 }]);
+      profileRepo.find.mockResolvedValue([
+        makeProfile('sole-user', [RoleCodeEnum.CASHIER]),
+      ]);
+      txUserRoleQb.getRawMany.mockResolvedValue([]);
+
+      await expect(
+        service.assignMembers(owner, 4, { userIds: [] })
+      ).rejects.toThrow(ConflictException);
+      expect(txUserRoleRepo.delete).not.toHaveBeenCalled();
+    });
+
+    it('replaces active user_roles diff in transaction (ignoring soft-deleted users) and records ROLE_MEMBER_ASSIGN audit log', async () => {
       const {
         service,
         roleRepo,
         profileRepo,
-        userRoleRepo,
         userRoleQb,
+        txUserRoleQb,
         txUserRoleRepo,
         txManager,
         auditLogsService,
@@ -798,9 +884,10 @@ describe('RolesService', () => {
           makeProfile('staff-2', [RoleCodeEnum.BARISTA]),
         ])
         .mockResolvedValueOnce([
-          makeProfile('staff-1', [RoleCodeEnum.CASHIER]),
+          makeProfile('staff-1', [RoleCodeEnum.CASHIER, RoleCodeEnum.BARISTA]),
         ]);
-      userRoleRepo.find.mockResolvedValue([{ userId: 'staff-1', roleId: 4 }]);
+      userRoleQb.getMany.mockResolvedValue([{ userId: 'staff-1', roleId: 4 }]);
+      txUserRoleQb.getRawMany.mockResolvedValue([{ userId: 'staff-1' }]);
       userRoleQb.getCount.mockResolvedValue(1);
 
       const result = await service.assignMembers(
@@ -810,7 +897,15 @@ describe('RolesService', () => {
         '10.0.0.5'
       );
 
-      expect(txUserRoleRepo.delete).toHaveBeenCalledWith({ roleId: 4 });
+      expect(userRoleQb.innerJoin).toHaveBeenCalledWith(
+        'userRole.user',
+        'profile',
+        'profile.deletedAt IS NULL'
+      );
+      expect(txUserRoleRepo.delete).toHaveBeenCalledWith({
+        roleId: 4,
+        userId: expect.objectContaining({ _value: ['staff-1'] }),
+      });
       expect(txUserRoleRepo.insert).toHaveBeenCalledWith([
         { userId: 'staff-2', roleId: 4 },
       ]);
@@ -939,6 +1034,20 @@ describe('RolesController & PermissionsController metadata and DTO validation', 
     );
     expect(validUpdate.displayName).toBe('Tên mới');
     expect(validUpdate.description).toBe('Mô tả');
+
+    await expect(
+      pipe.transform(
+        { displayName: null },
+        { type: 'body', metatype: UpdateRoleDto }
+      )
+    ).rejects.toThrow();
+
+    const validClearDescription = await pipe.transform(
+      { description: null },
+      { type: 'body', metatype: UpdateRoleDto }
+    );
+    expect(validClearDescription.displayName).toBeUndefined();
+    expect(validClearDescription.description).toBeNull();
 
     await expect(
       pipe.transform(

@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 
 /**
@@ -16,7 +17,7 @@ export class UpdateRoleDto implements IUpdateRoleDto {
     example: 'Thu ngân ca khuya',
     description: 'Tên hiển thị mới của vai trò (không thay đổi mã code)',
   })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Tên vai trò không hợp lệ' })
   @IsNotEmpty({ message: 'Tên vai trò không được để trống' })
