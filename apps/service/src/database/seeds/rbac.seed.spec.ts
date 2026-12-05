@@ -91,12 +91,29 @@ describe('RBAC master data', () => {
     }
   });
 
-  it('covers every PermissionCodeEnum value with non-empty Vietnamese displayName and category', () => {
+  it('covers all 12 PermissionCodeEnum values with non-empty Vietnamese displayName and category', () => {
     const allEnumValues = Object.values(PermissionCodeEnum);
-    expect(PERMISSIONS_MASTER_DATA).toHaveLength(allEnumValues.length);
+    expect(allEnumValues).toHaveLength(12);
+    expect(new Set(allEnumValues)).toEqual(
+      new Set([
+        'VIEW_USER_LIST',
+        'CREATE_USER',
+        'UPDATE_USER',
+        'DISABLE_USER',
+        'RESET_USER_PASSWORD',
+        'ASSIGN_USER_ROLE',
+        'VIEW_ROLE_LIST',
+        'CREATE_ROLE',
+        'UPDATE_ROLE',
+        'DELETE_ROLE',
+        'ASSIGN_ROLE_PERMISSIONS',
+        'VIEW_AUDIT_LOG',
+      ])
+    );
+    expect(PERMISSIONS_MASTER_DATA).toHaveLength(12);
 
     const definedCodes = new Set(PERMISSIONS_MASTER_DATA.map((p) => p.code));
-    expect(definedCodes.size).toBe(allEnumValues.length);
+    expect(definedCodes.size).toBe(12);
 
     for (const code of allEnumValues) {
       const perm = PERMISSIONS_MASTER_DATA.find((item) => item.code === code);
@@ -129,7 +146,6 @@ describe('RBAC master data', () => {
         PermissionCodeEnum.RESET_USER_PASSWORD,
         PermissionCodeEnum.ASSIGN_USER_ROLE,
         PermissionCodeEnum.VIEW_ROLE_LIST,
-        PermissionCodeEnum.ASSIGN_CUSTOM_ROLE_MEMBER,
       ])
     );
     expect(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.CASHIER]).toEqual([]);
