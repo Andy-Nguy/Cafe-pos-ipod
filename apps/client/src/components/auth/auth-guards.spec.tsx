@@ -1,5 +1,6 @@
 import { StrictMode, type ReactNode } from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -9,6 +10,11 @@ import {
   type IUserProfile,
 } from '@ipos/shared';
 import { tokenStore } from '../../lib/token-store';
+import {
+  apiClient,
+  refreshClient,
+  setOnUnauthorizedSession,
+} from '../../services/api.service';
 import { authApi } from '../../services/auth.service';
 import { AuthProvider, useAuth } from '../../contexts/AuthContext';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -133,12 +139,18 @@ function renderWithAuthRouter(
 }
 
 describe('AuthContext & 4-Layer RBAC Components', () => {
+  const originalApiAdapter = apiClient.defaults.adapter;
+  const originalRefreshAdapter = refreshClient.defaults.adapter;
+
   beforeEach(() => {
     tokenStore.clear();
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
+    setOnUnauthorizedSession(null);
+    apiClient.defaults.adapter = originalApiAdapter;
+    refreshClient.defaults.adapter = originalRefreshAdapter;
     tokenStore.clear();
   });
 
@@ -341,10 +353,10 @@ describe('AuthContext & 4-Layer RBAC Components', () => {
       expect(screen.queryByText('Users Page')).not.toBeInTheDocument();
     });
 
-    it('renders Outlet when authenticated', async () => {
+    it('renders Outlet when authenticated and mustChangePassword is false', async () => {
       vi.spyOn(authApi, 'refresh').mockResolvedValue({
         accessToken: 'token-1',
-        user: makeUser(),
+        user: makeUser({ mustChangePassword: false }),
       });
 
       renderWithAuthRouter(
@@ -360,6 +372,91 @@ describe('AuthContext & 4-Layer RBAC Components', () => {
       await waitFor(() => {
         expect(screen.getByText('POS Workspace')).toBeInTheDocument();
       });
+    });
+
+    it('redirects authenticated user with mustChangePassword true to /login and preserves location in state.from', async () => {
+      vi.spyOn(authApi, 'refresh').mockResolvedValue({
+        accessToken: 'token-1',
+        user: makeUser({ mustChangePassword: true }),
+      });
+
+      renderWithAuthRouter(
+        <Routes>
+          <Route path="/login" element={<LoginLocationSpy />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/pos" element={<div>POS Workspace</div>} />
+          </Route>
+        </Routes>,
+        ['/pos']
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('login-page')).toBeInTheDocument();
+      });
+      expect(screen.getByTestId('from-pathname')).toHaveTextContent('/pos');
+      expect(screen.queryByText('POS Workspace')).not.toBeInTheDocument();
+    });
+
+    it('clears AuthProvider user and redirects ProtectedRoute to /login when apiClient invalidates session on unrecoverable 401', async () => {
+      vi.spyOn(authApi, 'refresh').mockResolvedValue({
+        accessToken: 'valid-token',
+        user: makeUser({ mustChangePassword: false }),
+      });
+
+      apiClient.defaults.adapter = async (config) => {
+        throw new AxiosError(
+          'Unauthorized',
+          AxiosError.ERR_BAD_REQUEST,
+          config,
+          undefined,
+          {
+            status: 401,
+            statusText: 'Unauthorized',
+            headers: new AxiosHeaders(),
+            config,
+            data: { message: 'Unauthorized' },
+          }
+        );
+      };
+      refreshClient.defaults.adapter = async (config) => {
+        throw new AxiosError(
+          'Refresh failed',
+          AxiosError.ERR_BAD_REQUEST,
+          config,
+          undefined,
+          {
+            status: 401,
+            statusText: 'Unauthorized',
+            headers: new AxiosHeaders(),
+            config,
+            data: { message: 'Refresh token expired' },
+          }
+        );
+      };
+
+      renderWithAuthRouter(
+        <Routes>
+          <Route path="/login" element={<LoginLocationSpy />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/pos" element={<div>POS Workspace</div>} />
+          </Route>
+        </Routes>,
+        ['/pos']
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('POS Workspace')).toBeInTheDocument();
+      });
+
+      await act(async () => {
+        await apiClient.get('/users').catch(() => undefined);
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('login-page')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('POS Workspace')).not.toBeInTheDocument();
+      expect(tokenStore.getAccessToken()).toBeNull();
     });
   });
 

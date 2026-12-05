@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { IUserProfile, PermissionCodeEnum } from '@ipos/shared';
 import { tokenStore } from '../lib/token-store';
+import { setOnUnauthorizedSession } from '../services/api.service';
 import { authApi } from '../services/auth.service';
 
 export interface AuthContextValue {
@@ -34,6 +35,16 @@ interface AuthProviderProps {
 export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<IUserProfile | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    setOnUnauthorizedSession(() => {
+      setUser(null);
+    });
+
+    return () => {
+      setOnUnauthorizedSession(null);
+    };
+  }, []);
 
   useEffect(() => {
     let ignore = false;

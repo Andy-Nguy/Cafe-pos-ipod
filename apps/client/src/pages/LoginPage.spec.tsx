@@ -11,6 +11,7 @@ import {
   RoleCodeEnum,
   type IUserProfile,
 } from '@ipos/shared';
+import { ProtectedRoute } from '../components/auth/ProtectedRoute';
 import { AuthProvider } from '../contexts/AuthContext';
 import { AdminLayout } from '../layouts/AdminLayout';
 import { PosLayout } from '../layouts/PosLayout';
@@ -317,6 +318,31 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       });
       expect(tokenStore.getAccessToken()).toBeNull();
+    });
+
+    it('redirects mustChangePassword user from ProtectedRoute /pos to /login and keeps Change Password modal open without redirect loop', async () => {
+      vi.spyOn(authApi, 'refresh').mockResolvedValue({
+        accessToken: 'hydrated-temp-token',
+        user: makeUser({ mustChangePassword: true }),
+      });
+
+      renderWithAppRouter(
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/pos" element={<div>POS Protected Workspace</div>} />
+          </Route>
+        </Routes>,
+        ['/pos']
+      );
+
+      const dialog = await screen.findByRole('dialog');
+      expect(
+        within(dialog).getByText(/đổi mật khẩu lần đầu/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText('POS Protected Workspace')
+      ).not.toBeInTheDocument();
     });
 
     it('resolves destination to / instead of /403 when location.state.from points to /403', async () => {

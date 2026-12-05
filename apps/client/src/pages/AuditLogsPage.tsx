@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { EyeOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { IAuditLogItem } from '@ipos/shared';
-import { Alert, App, Button, Modal, Select, Table, Tag } from 'antd';
+import { Alert, Button, Modal, Select, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { getApiErrorMessage } from '../services/api.service';
 import { auditLogsApi } from '../services/audit-logs.service';
@@ -27,7 +27,6 @@ const ACTION_OPTIONS = [
 ];
 
 const ENTITY_TYPE_OPTIONS = [
-  { label: 'auth', value: 'auth' },
   { label: 'profile', value: 'profile' },
   { label: 'role', value: 'role' },
 ];
@@ -51,8 +50,6 @@ function formatJsonBlock(value: Record<string, unknown> | null): string {
  * Audit logs viewer with action/entityType filters, server pagination, Asia/Ho_Chi_Minh timestamps, and JSON diff modal.
  */
 export function AuditLogsPage() {
-  const { message } = App.useApp();
-
   const [logs, setLogs] = useState<IAuditLogItem[]>([]);
   const [total, setTotal] = useState<number>(0);
   const [page, setPage] = useState<number>(1);
@@ -94,7 +91,6 @@ export function AuditLogsPage() {
             'Không thể tải nhật ký hệ thống'
           );
           setLoadError(msg);
-          message.error(msg);
         }
       } finally {
         if (!ignore) {
@@ -108,7 +104,7 @@ export function AuditLogsPage() {
     return () => {
       ignore = true;
     };
-  }, [page, limit, actionFilter, entityTypeFilter, reloadTick, message]);
+  }, [page, limit, actionFilter, entityTypeFilter, reloadTick]);
 
   const columns: ColumnsType<IAuditLogItem> = [
     {

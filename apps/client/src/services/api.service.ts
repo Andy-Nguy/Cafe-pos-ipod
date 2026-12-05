@@ -31,6 +31,17 @@ export const refreshClient = axios.create({
 });
 
 let refreshPromise: Promise<IAuthSessionResponse> | null = null;
+let refreshFailureNotified = false;
+let onUnauthorizedSessionHandler: (() => void) | null = null;
+
+/**
+ * Registers a callback invoked when apiClient invalidates an active session after an unrecoverable 401.
+ */
+export function setOnUnauthorizedSession(
+  handler: (() => void) | null
+): void {
+  onUnauthorizedSessionHandler = handler;
+}
 
 function setAuthorizationHeader(
   config: InternalAxiosRequestConfig,
@@ -59,6 +70,7 @@ export function refreshAccessToken(): Promise<IAuthSessionResponse> {
     return refreshPromise;
   }
 
+  refreshFailureNotified = false;
   refreshPromise = refreshClient
     .post<IAuthSessionResponse>('/auth/refresh', {})
     .then(({ data }) => {
@@ -105,11 +117,14 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    if (
-      matchesUrlPrefix(originalRequest.url, AUTH_BYPASS_CLEAR_URLS) ||
-      originalRequest._retry
-    ) {
+    if (matchesUrlPrefix(originalRequest.url, AUTH_BYPASS_CLEAR_URLS)) {
       tokenStore.clear();
+      return Promise.reject(error);
+    }
+
+    if (originalRequest._retry) {
+      tokenStore.clear();
+      onUnauthorizedSessionHandler?.();
       return Promise.reject(error);
     }
 
@@ -121,6 +136,10 @@ apiClient.interceptors.response.use(
       return apiClient(originalRequest);
     } catch (refreshError) {
       tokenStore.clear();
+      if (!refreshFailureNotified) {
+        refreshFailureNotified = true;
+        onUnauthorizedSessionHandler?.();
+      }
       return Promise.reject(refreshError);
     }
   }

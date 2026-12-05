@@ -4,7 +4,9 @@ import { tokenStore } from '../lib/token-store';
 import {
   apiClient,
   getApiErrorMessage,
+  refreshAccessToken,
   refreshClient,
+  setOnUnauthorizedSession,
 } from './api.service';
 
 function createAxiosError(
@@ -39,6 +41,7 @@ describe('apiClient & tokenStore', () => {
   });
 
   afterEach(() => {
+    setOnUnauthorizedSession(null);
     apiClient.defaults.adapter = originalApiAdapter;
     refreshClient.defaults.adapter = originalRefreshAdapter;
     tokenStore.clear();
@@ -169,8 +172,10 @@ describe('apiClient & tokenStore', () => {
     });
   });
 
-  it('clears tokenStore and does not loop when /auth/refresh fails', async () => {
+  it('clears tokenStore, invokes onUnauthorizedSession once, and does not loop when /auth/refresh fails', async () => {
     tokenStore.setAccessToken('expired-token');
+    const onUnauthorized = vi.fn();
+    setOnUnauthorizedSession(onUnauthorized);
     let refreshCallCount = 0;
 
     refreshClient.defaults.adapter = async (config) => {
@@ -189,12 +194,32 @@ describe('apiClient & tokenStore', () => {
 
     expect(refreshCallCount).toBe(1);
     expect(tokenStore.getAccessToken()).toBeNull();
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(results[0].status).toBe('rejected');
     expect(results[1].status).toBe('rejected');
   });
 
-  it('skips refresh and clears tokenStore when /auth/login or /auth/refresh returns 401', async () => {
+  it('does not invoke onUnauthorizedSession when standalone refreshAccessToken fails on boot', async () => {
     tokenStore.setAccessToken('stale-token');
+    const onUnauthorized = vi.fn();
+    setOnUnauthorizedSession(onUnauthorized);
+
+    refreshClient.defaults.adapter = async (config) => {
+      throw createAxiosError(401, config, { message: 'No refresh cookie' });
+    };
+
+    await expect(refreshAccessToken()).rejects.toMatchObject({
+      response: { status: 401 },
+    });
+
+    expect(tokenStore.getAccessToken()).toBeNull();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('skips refresh and clears tokenStore without invoking onUnauthorizedSession when /auth/login or /auth/refresh returns 401', async () => {
+    tokenStore.setAccessToken('stale-token');
+    const onUnauthorized = vi.fn();
+    setOnUnauthorizedSession(onUnauthorized);
     let refreshCallCount = 0;
 
     refreshClient.defaults.adapter = async (config) => {
@@ -222,6 +247,7 @@ describe('apiClient & tokenStore', () => {
 
     expect(refreshCallCount).toBe(0);
     expect(tokenStore.getAccessToken()).toBeNull();
+    expect(onUnauthorized).not.toHaveBeenCalled();
 
     tokenStore.setAccessToken('stale-token-2');
     await expect(apiClient.post('/auth/refresh')).rejects.toMatchObject({
@@ -230,10 +256,13 @@ describe('apiClient & tokenStore', () => {
 
     expect(refreshCallCount).toBe(0);
     expect(tokenStore.getAccessToken()).toBeNull();
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
-  it('skips refresh and preserves tokenStore when /auth/change-password returns 401 for wrong current password', async () => {
+  it('skips refresh, preserves tokenStore, and does not invoke onUnauthorizedSession when /auth/change-password returns 401 for wrong current password', async () => {
     tokenStore.setAccessToken('valid-access-token');
+    const onUnauthorized = vi.fn();
+    setOnUnauthorizedSession(onUnauthorized);
     let refreshCallCount = 0;
 
     refreshClient.defaults.adapter = async (config) => {
@@ -264,10 +293,13 @@ describe('apiClient & tokenStore', () => {
 
     expect(refreshCallCount).toBe(0);
     expect(tokenStore.getAccessToken()).toBe('valid-access-token');
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
-  it('clears tokenStore without looping when a replayed request still returns 401 after refresh succeeds', async () => {
+  it('clears tokenStore and invokes onUnauthorizedSession once without looping when a replayed request still returns 401 after refresh succeeds', async () => {
     tokenStore.setAccessToken('expired-token');
+    const onUnauthorized = vi.fn();
+    setOnUnauthorizedSession(onUnauthorized);
     let refreshCallCount = 0;
     let requestCallCount = 0;
 
@@ -297,6 +329,7 @@ describe('apiClient & tokenStore', () => {
     expect(refreshCallCount).toBe(1);
     expect(requestCallCount).toBe(2);
     expect(tokenStore.getAccessToken()).toBeNull();
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
   it('extracts NestJS error messages cleanly via getApiErrorMessage', () => {
