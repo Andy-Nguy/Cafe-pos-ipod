@@ -1,6 +1,7 @@
 import { StrictMode, type ReactNode } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ConfigProvider } from 'antd';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,9 +66,11 @@ function renderWithAppRouter(
 ) {
   return render(
     <StrictMode>
-      <MemoryRouter initialEntries={initialEntries}>
-        <AuthProvider>{ui}</AuthProvider>
-      </MemoryRouter>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter initialEntries={initialEntries}>
+          <AuthProvider>{ui}</AuthProvider>
+        </MemoryRouter>
+      </ConfigProvider>
     </StrictMode>
   );
 }
@@ -277,6 +280,66 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
       await waitFor(() => {
         expect(screen.getByText('Root Home')).toBeInTheDocument();
       });
+    });
+
+    it('keeps Change Password modal open on refresh when hydrated user has mustChangePassword true and allows logging out from modal', async () => {
+      const user = userEvent.setup();
+      vi.spyOn(authApi, 'refresh').mockResolvedValue({
+        accessToken: 'hydrated-temp-token',
+        user: makeUser({ mustChangePassword: true }),
+      });
+      const logoutSpy = vi
+        .spyOn(authApi, 'logout')
+        .mockResolvedValue({ message: 'Logged out' });
+
+      renderWithAppRouter(
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/" element={<div>Should Not Redirect Yet</div>} />
+        </Routes>,
+        ['/login']
+      );
+
+      const dialog = await screen.findByRole('dialog');
+      expect(
+        within(dialog).getByText(/đổi mật khẩu lần đầu/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText('Should Not Redirect Yet')
+      ).not.toBeInTheDocument();
+
+      await user.click(
+        within(dialog).getByRole('button', { name: /đăng xuất/i })
+      );
+
+      await waitFor(() => {
+        expect(logoutSpy).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+      expect(tokenStore.getAccessToken()).toBeNull();
+    });
+
+    it('resolves destination to / instead of /403 when location.state.from points to /403', async () => {
+      vi.spyOn(authApi, 'refresh').mockResolvedValue({
+        accessToken: 'existing-token',
+        user: makeUser({ mustChangePassword: false }),
+      });
+
+      renderWithAppRouter(
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/403" element={<div>Forbidden Destination</div>} />
+          <Route path="/" element={<div>Safe Root Home</div>} />
+        </Routes>,
+        [{ pathname: '/login', state: { from: { pathname: '/403' } } }]
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Safe Root Home')).toBeInTheDocument();
+      });
+      expect(
+        screen.queryByText('Forbidden Destination')
+      ).not.toBeInTheDocument();
     });
   });
 
