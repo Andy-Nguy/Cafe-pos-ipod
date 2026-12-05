@@ -9,8 +9,15 @@ import {
   Res,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  ApiBearerAuth,
+  ApiCookieAuth,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { IUserProfile } from '@ipos/shared';
 import type { CookieOptions, Request, Response } from 'express';
+import { SWAGGER_BEARER_AUTH_NAME } from '../config/swagger.config';
 import { CurrentUser, IRequestUser } from '../decorators/current-user.decorator';
 import { Public } from '../decorators/public.decorator';
 import { AuthService } from './auth.service';
@@ -25,6 +32,7 @@ type RequestWithCookies = Request & {
   cookies?: Record<string, string | undefined>;
 };
 
+@ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -35,6 +43,7 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Đăng nhập bằng Email & Mật khẩu' })
   async login(
     @Body() dto: LoginDto,
     @Req() req: Request,
@@ -51,6 +60,8 @@ export class AuthController {
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @ApiCookieAuth('refreshToken')
+  @ApiOperation({ summary: 'Làm mới Access Token bằng HttpOnly Refresh Cookie' })
   async refresh(
     @Req() req: RequestWithCookies,
     @Res({ passthrough: true }) res: Response
@@ -67,18 +78,24 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth(SWAGGER_BEARER_AUTH_NAME)
+  @ApiOperation({ summary: 'Đăng xuất và xóa HttpOnly Refresh Cookie' })
   logout(@Res({ passthrough: true }) res: Response): { message: string } {
     this.clearRefreshCookie(res);
     return { message: 'Đăng xuất thành công' };
   }
 
   @Get('me')
+  @ApiBearerAuth(SWAGGER_BEARER_AUTH_NAME)
+  @ApiOperation({ summary: 'Lấy thông tin người dùng, roles và permissions hiện tại' })
   me(@CurrentUser() user: IRequestUser): Promise<IUserProfile> {
     return this.authService.getMe(user.userId);
   }
 
   @Post('change-password')
   @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth(SWAGGER_BEARER_AUTH_NAME)
+  @ApiOperation({ summary: 'Nhân viên tự đổi mật khẩu và xoay vòng phiên đăng nhập' })
   async changePassword(
     @CurrentUser() user: IRequestUser,
     @Body() dto: ChangePasswordDto,

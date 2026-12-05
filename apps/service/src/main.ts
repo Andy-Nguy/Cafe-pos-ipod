@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import cookieParser from 'cookie-parser';
 import { DataSource } from 'typeorm';
 import { AppModule } from './app.module';
+import { setupSwagger, SWAGGER_PATH } from './config/swagger.config';
 import { seedPermissions, seedSuperAdmin } from './database/seeds/rbac.seed';
 import { SUPABASE_ADMIN_CLIENT } from './supabase/supabase.module';
 
@@ -71,12 +72,22 @@ async function bootstrap() {
     })
   );
 
+  const isSwaggerEnabled =
+    config.get<string>('NODE_ENV', 'development') !== 'production' ||
+    config.get<string>('ENABLE_SWAGGER') === 'true';
+  if (isSwaggerEnabled) {
+    setupSwagger(app);
+  }
+
   await app.init();
   await runBootstrapSeeds(app, config, logger);
 
   const port = Number(config.get<string>('PORT', '3000'));
   await app.listen(port);
   logger.log(`Cafe POS Backend is running at http://localhost:${port}/api/v1`);
+  if (isSwaggerEnabled) {
+    logger.log(`Swagger UI is available at http://localhost:${port}/${SWAGGER_PATH}`);
+  }
 }
 
 bootstrap();
