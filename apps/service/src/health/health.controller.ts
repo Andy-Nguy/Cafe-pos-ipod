@@ -1,8 +1,10 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { SupabaseClient } from '@supabase/supabase-js';
+import { Public } from '../decorators/public.decorator';
 import { SUPABASE_ADMIN_CLIENT } from '../supabase/supabase.module';
 
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(
