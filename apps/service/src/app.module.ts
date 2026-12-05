@@ -4,6 +4,7 @@ import { validateEnv } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
 import { SupabaseModule } from './supabase/supabase.module';
 import { HealthController } from './health/health.controller';
+import { AuditLogsModule } from './audit-logs/audit-logs.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { HealthController } from './health/health.controller';
     }),
     DatabaseModule,
     SupabaseModule,
+    AuditLogsModule,
   ],
   controllers: [HealthController],
 })
