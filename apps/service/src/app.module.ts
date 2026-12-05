@@ -15,6 +15,8 @@ import { SupabaseModule } from './supabase/supabase.module';
 import { HealthController } from './health/health.controller';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { AuthModule } from './auth/auth.module';
+import { PermissionsModule } from './permissions/permissions.module';
+import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PermissionsGuard } from './guards/permissions.guard';
@@ -38,6 +40,8 @@ import { PermissionsGuard } from './guards/permissions.guard';
     AuditLogsModule,
     AuthModule,
     UsersModule,
+    RolesModule,
+    PermissionsModule,
   ],
   controllers: [HealthController],
   providers: [
