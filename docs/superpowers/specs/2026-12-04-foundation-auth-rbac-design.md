@@ -168,7 +168,7 @@ ProjectIpod/
 
 **Permission Catalog Sprint 1 (`PermissionCodeEnum`):**
 - **Nhân viên:** `VIEW_USER_LIST`, `CREATE_USER`, `UPDATE_USER`, `DISABLE_USER`, `RESET_USER_PASSWORD`, `ASSIGN_USER_ROLE`
-- **Vai trò & Phân quyền:** `VIEW_ROLE_LIST`, `CREATE_CUSTOM_ROLE`, `UPDATE_CUSTOM_ROLE`, `DELETE_CUSTOM_ROLE`, `ASSIGN_CUSTOM_ROLE_PERMISSION`, `ASSIGN_SYSTEM_ROLE_PERMISSION`, `ASSIGN_SYSTEM_ROLE_MEMBER`, `ASSIGN_CUSTOM_ROLE_MEMBER`
+- **Vai trò & Phân quyền:** `VIEW_ROLE_LIST`, `CREATE_ROLE`, `UPDATE_ROLE`, `DELETE_ROLE`, `ASSIGN_ROLE_PERMISSIONS` (đơn giản hóa: không tách 2 bộ quyền `SYSTEM_ROLE` vs `CUSTOM_ROLE`; cờ `is_system` chỉ dùng để cấm xóa 5 role mặc định, còn gán nhân viên vào vai trò dùng chung `ASSIGN_USER_ROLE`)
 - **Nhật ký hệ thống:** `VIEW_AUDIT_LOG`
 - *(Ghi chú: Từ Sprint 2–8, các quyền `CREATE_ORDER`, `CONFIRM_QR_PAYMENT`, `VIEW_INVENTORY`, v.v. sẽ được thêm dần vào `PermissionCodeEnum` và tự động upsert qua `seedPermissions()` khi khởi chạy.)*
 
@@ -213,7 +213,7 @@ ProjectIpod/
   2. `<HandleRedirect />` tại `/`: tự điều hướng theo quyền (VD: người chỉ có quyền POS vào `/pos`, quản trị vào `/admin/users` hoặc Dashboard).
   3. `AdminLayout` (AntD Sidebar lọc menu động theo `permissions`) & `PosLayout` (Tailwind shell sẵn sàng cho Sprint 3).
   4. `<PermissionGuard requiredPermissions={[...]} />` (bọc nút Tạo/Sửa/Khóa/Phân quyền).
-- **Màn hình Sprint 1:** Đăng nhập, Quản lý Nhân viên (danh sách, tạo tài khoản, khóa/mở khóa, reset password, gán vai trò), Quản lý Vai trò & Phân quyền (tách System Role vs Custom Role, ma trận bật/tắt quyền theo nhóm Tiếng Việt), Nhật ký Hệ thống (`audit_logs`), và Trang 403.
+- **Màn hình Sprint 1:** Đăng nhập, Quản lý Nhân viên (danh sách, tạo tài khoản, khóa/mở khóa, reset password, gán vai trò), Quản lý Vai trò & Phân quyền (1 danh sách vai trò thống nhất — gắn nhãn Mặc định để khóa nút xóa với `is_system`, ma trận bật/tắt quyền theo nhóm Tiếng Việt), Nhật ký Hệ thống (`audit_logs`), và Trang 403.
 
 ---
 
