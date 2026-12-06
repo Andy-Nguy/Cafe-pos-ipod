@@ -1,85 +1,82 @@
-import { useEffect, useState } from 'react';
-import { Badge, Card, Space, Tag, Typography } from 'antd';
-import { RoleCodeEnum } from '@ipos/shared';
+import { PermissionCodeEnum } from '@ipos/shared';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { HandleRedirect } from './components/auth/HandleRedirect';
+import { PermissionProtectedRoute } from './components/auth/PermissionProtectedRoute';
+import { ProtectedRoute } from './components/auth/ProtectedRoute';
+import { AuthProvider } from './contexts/AuthContext';
+import { AdminLayout } from './layouts/AdminLayout';
+import { PosLayout } from './layouts/PosLayout';
+import { AuditLogsPage } from './pages/AuditLogsPage';
+import { ForbiddenPage } from './pages/ForbiddenPage';
+import { LoginPage } from './pages/LoginPage';
+import { PosPlaceholderPage } from './pages/PosPlaceholderPage';
+import { RolePermissionPage } from './pages/RolePermissionPage';
+import { UsersPage } from './pages/UsersPage';
 
-interface HealthResponse {
-  status: string;
-  timestamp: string;
-  services: {
-    postgres: string;
-    supabaseAuth: string;
-  };
+/**
+ * Router tree wrapped in AuthProvider, usable with BrowserRouter in prod and MemoryRouter in tests.
+ */
+export function AppRoutes() {
+  return (
+    <AuthProvider>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/403" element={<ForbiddenPage />} />
+
+        <Route element={<ProtectedRoute />}>
+          <Route path="/" element={<HandleRedirect />} />
+
+          <Route element={<PosLayout />}>
+            <Route path="/pos" element={<PosPlaceholderPage />} />
+          </Route>
+
+          <Route element={<AdminLayout />}>
+            <Route
+              element={
+                <PermissionProtectedRoute
+                  requiredPermissions={[PermissionCodeEnum.VIEW_USER_LIST]}
+                />
+              }
+            >
+              <Route path="/admin/users" element={<UsersPage />} />
+            </Route>
+
+            <Route
+              element={
+                <PermissionProtectedRoute
+                  requiredPermissions={[PermissionCodeEnum.VIEW_ROLE_LIST]}
+                />
+              }
+            >
+              <Route path="/admin/roles" element={<RolePermissionPage />} />
+            </Route>
+
+            <Route
+              element={
+                <PermissionProtectedRoute
+                  requiredPermissions={[PermissionCodeEnum.VIEW_AUDIT_LOG]}
+                />
+              }
+            >
+              <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
+            </Route>
+          </Route>
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AuthProvider>
+  );
 }
 
+/**
+ * Root application component mounting BrowserRouter.
+ */
 export function App() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch('/api/v1/health')
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((data: HealthResponse) => setHealth(data))
-      .catch((err: Error) => setError(err.message));
-  }, []);
-
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-      <Card className="w-full max-w-lg shadow-sm">
-        <Space direction="vertical" size="middle" className="w-full">
-          <div>
-            <Typography.Title level={3} style={{ margin: 0 }}>
-              Cafe POS — Foundation Ready
-            </Typography.Title>
-            <Typography.Text type="secondary">
-              Nx Monorepo · NestJS · Supabase · React + Ant Design + TailwindCSS
-            </Typography.Text>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <div className="font-medium text-slate-700 mb-2">
-              Trạng thái kết nối Backend & Supabase
-            </div>
-            {health ? (
-              <Space direction="vertical" size="small">
-                <div>
-                  API:{' '}
-                  <Badge
-                    status={health.status === 'ok' ? 'success' : 'warning'}
-                    text={health.status.toUpperCase()}
-                  />
-                </div>
-                <div>
-                  PostgreSQL:{' '}
-                  <Tag color={health.services.postgres === 'up' ? 'green' : 'red'}>
-                    {health.services.postgres}
-                  </Tag>
-                </div>
-                <div>
-                  Supabase Auth:{' '}
-                  <Tag color={health.services.supabaseAuth === 'up' ? 'green' : 'red'}>
-                    {health.services.supabaseAuth}
-                  </Tag>
-                </div>
-              </Space>
-            ) : (
-              <Typography.Text type="secondary">
-                {error
-                  ? `Chưa kết nối được API (${error}) — Hãy kiểm tra .env và chạy npm run dev:api`
-                  : 'Đang kiểm tra kết nối...'}
-              </Typography.Text>
-            )}
-          </div>
-
-          <Typography.Text type="secondary" className="text-xs">
-            Shared library active · Default system roles:{' '}
-            {Object.values(RoleCodeEnum).join(', ')}
-          </Typography.Text>
-        </Space>
-      </Card>
-    </div>
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
   );
 }
 

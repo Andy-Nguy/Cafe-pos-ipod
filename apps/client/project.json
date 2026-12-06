@@ -22,6 +22,12 @@
       "options": {
         "command": "tsc -p apps/client/tsconfig.app.json --noEmit"
       }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config apps/client/vitest.config.ts"
+      }
     }
   }
 }

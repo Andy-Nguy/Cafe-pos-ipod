@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfigProvider } from 'antd';
+import { App as AntdApp, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import App from './App';
 import './index.css';
@@ -11,12 +11,18 @@ createRoot(document.getElementById('root')!).render(
       locale={viVN}
       theme={{
         token: {
-          colorPrimary: '#2457d6',
-          borderRadius: 8,
+          colorPrimary: '#63432D',
+          colorInfo: '#63432D',
+          colorBgLayout: '#FAF8F5',
+          colorBgContainer: '#FFFFFF',
+          colorBorder: '#EAE6DF',
+          borderRadius: 10,
         },
       }}
     >
-      <App />
+      <AntdApp>
+        <App />
+      </AntdApp>
     </ConfigProvider>
   </StrictMode>
 );
