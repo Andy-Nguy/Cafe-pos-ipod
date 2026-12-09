@@ -1,14 +1,148 @@
 @import "tailwindcss";
 
+@theme {
+  /* Colors (NOVA POS Stitch Design System) */
+  --color-primary: #8B5E3C;
+  --color-on-primary: #FFFFFF;
+  --color-dark-brown: #4B3324;
+  --color-on-dark-brown: #FFFFFF;
+  --color-sidebar-active: #653D1E;
+  --color-accent-brown: #B87943;
+  --color-soft-brown: #C89B6D;
+  --color-surface-bg: #F7F5F0;
+  --color-surface: #FFFFFF;
+  --color-on-surface: #29251F;
+  --color-secondary-surface: #F1EAE1;
+  --color-soft-beige: #EDE2D5;
+  --color-secondary-text: #5C5248;
+  --color-muted-text: #A69A8E;
+  --color-border-default: #E8DFD4;
+  --color-success: #3D8B68;
+  --color-on-success: #131313;
+  --color-warning: #9B6E29;
+  --color-danger: #D9534F;
+  --color-on-danger: #171717;
+  --color-info: #4F7B9B;
+  --color-primary-95: #FFEDE3;
+  --color-primary-90: #FFDCC5;
+  --color-terracotta: #C96A3B;
+  --color-terracotta-bright: #E58C5E;
+  --color-sidebar-bg: #3A2519;
+  --color-sidebar-surface: #493022;
+  --color-sidebar-border: #563928;
+  --color-sidebar-cream: #FBF6F0;
+  --color-sidebar-muted: #CBB7A3;
+
+  /* Border Radius */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  /* Spacing */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+  --spacing-section: 32px;
+
+  /* Typography */
+  --font-page: "Be Vietnam Pro", sans-serif;
+  --font-section: "Be Vietnam Pro", sans-serif;
+  --font-product: "Be Vietnam Pro", sans-serif;
+  --font-label: "Be Vietnam Pro", sans-serif;
+  --font-body: "Be Vietnam Pro", sans-serif;
+  --font-caption: "Be Vietnam Pro", sans-serif;
+
+  --text-page-heading: 28px;
+  --text-page-heading--line-height: 36px;
+  --text-page-heading--letter-spacing: -0.4px;
+  --text-page-heading--font-weight: 700;
+
+  --text-section-heading: 18px;
+  --text-section-heading--line-height: 26px;
+  --text-section-heading--letter-spacing: -0.2px;
+  --text-section-heading--font-weight: 600;
+
+  --text-product-name: 15px;
+  --text-product-name--line-height: 22px;
+  --text-product-name--letter-spacing: 0px;
+  --text-product-name--font-weight: 600;
+
+  --text-product-price: 16px;
+  --text-product-price--line-height: 22px;
+  --text-product-price--letter-spacing: 0px;
+  --text-product-price--font-weight: 700;
+
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0px;
+  --text-label-lg--font-weight: 600;
+
+  --text-body-md: 14px;
+  --text-body-md--line-height: 20px;
+  --text-body-md--letter-spacing: 0px;
+  --text-body-md--font-weight: 400;
+
+  --text-caption: 12px;
+  --text-caption--line-height: 18px;
+  --text-caption--letter-spacing: 0px;
+  --text-caption--font-weight: 500;
+
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.2px;
+  --text-label-sm--font-weight: 600;
+
+  /* Transition Timing Functions */
+  --ease-state-change: ease-out;
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@utility duration-state-change {
+  transition-duration: 120ms;
+  transition-delay: 0ms;
+  transition-timing-function: ease-out;
+}
+
+@utility duration-surface-enter {
+  transition-duration: 200ms;
+  transition-delay: 0ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(203, 183, 163, 0.25) transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(203, 183, 163, 0.25);
+  border-radius: 9999px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(203, 183, 163, 0.45);
+}
+
 @layer base {
   html,
   body,
   #root {
     min-height: 100%;
-    background-color: #FAF8F5;
-    color: #2B2118;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-      'Helvetica Neue', Arial, sans-serif;
+    background-color: var(--color-surface-bg);
+    color: var(--color-on-surface);
+    font-family: var(--font-body), -apple-system, BlinkMacSystemFont, 'Segoe UI',
+      Roboto, 'Helvetica Neue', Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 

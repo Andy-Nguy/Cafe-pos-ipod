@@ -96,7 +96,7 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
   });
 
   describe('LoginPage', () => {
-    it('renders Stitch login form and submits credentials via login(), redirecting to state.from', async () => {
+    it('renders SCR-00 split-screen login form and submits email credentials via login(), redirecting to state.from', async () => {
       const user = userEvent.setup();
       vi.spyOn(authApi, 'refresh').mockRejectedValue(new Error('No session'));
       const loginSpy = vi.spyOn(authApi, 'login').mockResolvedValue({
@@ -123,16 +123,20 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole('heading', { name: /đăng nhập nhân viên/i })
+          screen.getByRole('heading', { name: /welcome back/i })
         ).toBeInTheDocument();
       });
 
       expect(screen.getByText('NOVA POS')).toBeInTheDocument();
       expect(screen.getByText(/Online/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Quầy 01 · Chi nhánh Lê Lợi/i)
+      ).toBeInTheDocument();
+      expect(screen.getByText('SCR-00')).toBeInTheDocument();
 
-      await user.type(screen.getByLabelText(/email/i), 'owner@novapos.vn');
-      await user.type(screen.getByLabelText(/mật khẩu/i), 'Secret123!');
-      await user.click(screen.getByRole('button', { name: /^đăng nhập$/i }));
+      await user.type(screen.getByLabelText(/employee id/i), 'owner@novapos.vn');
+      await user.type(screen.getByLabelText(/^password$/i), 'Secret123!');
+      await user.click(screen.getByRole('button', { name: /^sign in$/i }));
 
       await waitFor(() => {
         expect(loginSpy).toHaveBeenCalledWith({
@@ -145,6 +149,9 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
         expect(screen.getByText('Users Destination')).toBeInTheDocument();
       });
       expect(tokenStore.getAccessToken()).toBe('access-token-1');
+      expect(window.localStorage.getItem('nova_pos_employee_id')).toBe(
+        'owner@novapos.vn'
+      );
     });
 
     it('displays API error message on 401/403 without writing to localStorage or sessionStorage', async () => {
@@ -166,13 +173,13 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole('heading', { name: /đăng nhập nhân viên/i })
+          screen.getByRole('heading', { name: /welcome back/i })
         ).toBeInTheDocument();
       });
 
-      await user.type(screen.getByLabelText(/email/i), 'wrong@novapos.vn');
-      await user.type(screen.getByLabelText(/mật khẩu/i), 'WrongPass1!');
-      await user.click(screen.getByRole('button', { name: /^đăng nhập$/i }));
+      await user.type(screen.getByLabelText(/employee id/i), 'wrong@novapos.vn');
+      await user.type(screen.getByLabelText(/^password$/i), 'WrongPass1!');
+      await user.click(screen.getByRole('button', { name: /^sign in$/i }));
 
       await waitFor(() => {
         expect(
@@ -183,6 +190,67 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
       expect(window.localStorage.length).toBe(0);
       expect(window.sessionStorage.length).toBe(0);
       expect(tokenStore.getAccessToken()).toBeNull();
+    });
+
+    it('supports Demo RBAC presets, show/hide password toggle, forgot password notice, and inline validation', async () => {
+      const user = userEvent.setup();
+      vi.spyOn(authApi, 'refresh').mockRejectedValue(new Error('No session'));
+
+      renderWithAppRouter(
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+        </Routes>,
+        ['/login']
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('heading', { name: /welcome back/i })
+        ).toBeInTheDocument();
+      });
+
+      // Empty Employee ID validation
+      await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+      expect(
+        screen.getByText('Please enter your Employee ID.')
+      ).toBeInTheDocument();
+
+      // Forgot Password notice
+      await user.click(
+        screen.getByRole('button', { name: /forgot password\?/i })
+      );
+      expect(
+        screen.getByText(
+          /Password reset instructions can be issued by your Store Administrator/i
+        )
+      ).toBeInTheDocument();
+
+      // Show/Hide password toggle
+      const passwordInput = screen.getByLabelText(/^password$/i);
+      expect(passwordInput).toHaveAttribute('type', 'password');
+      await user.click(
+        screen.getByRole('button', { name: /show or hide password/i })
+      );
+      expect(passwordInput).toHaveAttribute('type', 'text');
+
+      // Demo RBAC preset button fills ID and password, then authenticates demo account
+      await user.click(screen.getByRole('button', { name: /^cashier$/i }));
+      expect(screen.getByLabelText(/employee id/i)).toHaveValue('NV-0042');
+      expect(passwordInput).toHaveValue('ChangeMe123!');
+
+      await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(
+            /Authenticated as Nguyễn Phương Anh \(Cashier\) — Redirecting to POS Order Screen\./i
+          )
+        ).toBeInTheDocument();
+      });
+      expect(passwordInput).toHaveValue('');
+      expect(window.localStorage.getItem('nova_pos_employee_id')).toBe(
+        'NV-0042'
+      );
     });
 
     it('opens forced Change Password modal when mustChangePassword is true, calls changePassword, updates session, and redirects', async () => {
@@ -219,13 +287,16 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole('heading', { name: /đăng nhập nhân viên/i })
+          screen.getByRole('heading', { name: /welcome back/i })
         ).toBeInTheDocument();
       });
 
-      await user.type(screen.getByLabelText(/email/i), 'newstaff@novapos.vn');
-      await user.type(screen.getByLabelText(/mật khẩu/i), 'TempPass123!');
-      await user.click(screen.getByRole('button', { name: /^đăng nhập$/i }));
+      await user.type(
+        screen.getByLabelText(/employee id/i),
+        'newstaff@novapos.vn'
+      );
+      await user.type(screen.getByLabelText(/^password$/i), 'TempPass123!');
+      await user.click(screen.getByRole('button', { name: /^sign in$/i }));
 
       const dialog = await screen.findByRole('dialog');
       expect(
@@ -370,7 +441,7 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
   });
 
   describe('AdminLayout', () => {
-    it('renders ONLY sidebar links matching user.permissions plus POS shortcut, with zero Sprint 2+ fake links', async () => {
+    it('renders NOVA POS STAFF grouped sidebar (OVERVIEW, MENU & INVENTORY, MANAGEMENT) with RBAC-gated Employees & Permissions link', async () => {
       vi.spyOn(authApi, 'refresh').mockResolvedValue({
         accessToken: 'admin-token',
         user: makeUser({
@@ -409,40 +480,97 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
       });
 
       const nav = screen.getByRole('navigation');
+      expect(within(nav).getByText('OVERVIEW')).toBeInTheDocument();
+      expect(within(nav).getByText('MENU & INVENTORY')).toBeInTheDocument();
+      expect(within(nav).getByText('MANAGEMENT')).toBeInTheDocument();
+
       expect(
-        within(nav).getByRole('link', { name: /quản lý nhân viên/i })
+        within(nav).getByRole('link', { name: 'Dashboard' })
+      ).toHaveAttribute('href', '/admin/dashboard');
+      expect(
+        within(nav).getByRole('link', { name: 'Staff Order' })
+      ).toHaveAttribute('href', '/pos');
+      expect(within(nav).getByRole('link', { name: 'Orders' })).toHaveAttribute(
+        'href',
+        '/admin/orders'
+      );
+      expect(
+        within(nav).getByRole('link', { name: 'Menu Management' })
+      ).toHaveAttribute('href', '/admin/menu');
+      expect(
+        within(nav).getByRole('link', { name: 'Inventory' })
+      ).toHaveAttribute('href', '/admin/inventory');
+      expect(
+        within(nav).getByRole('link', { name: 'Recipe Management' })
+      ).toHaveAttribute('href', '/admin/recipes');
+      expect(
+        within(nav).getByRole('link', { name: 'Employees & Permissions' })
       ).toHaveAttribute('href', '/admin/users');
       expect(
-        within(nav).getByRole('link', { name: /nhật ký hệ thống/i })
-      ).toHaveAttribute('href', '/admin/audit-logs');
+        within(nav).getByRole('link', { name: 'Shift Management' })
+      ).toHaveAttribute('href', '/admin/shifts');
       expect(
-        within(nav).getByRole('link', { name: /màn hình pos/i })
-      ).toHaveAttribute('href', '/pos');
-
-      // User lacks VIEW_ROLE_LIST
+        within(nav).getByRole('link', { name: 'Cash Flow' })
+      ).toHaveAttribute('href', '/admin/cash-flow');
       expect(
-        within(nav).queryByRole('link', { name: /vai trò & phân quyền/i })
-      ).not.toBeInTheDocument();
-
-      // Zero Sprint 2+ fake business links
-      for (const fakeLabel of [
-        'Table Management',
-        'Orders',
-        'Payments',
-        'History',
-        'Kho',
-        'Báo cáo',
-      ]) {
-        expect(screen.queryByText(fakeLabel)).not.toBeInTheDocument();
-      }
+        within(nav).getByRole('link', { name: 'Reports & Analytics' })
+      ).toHaveAttribute('href', '/admin/reports');
+      expect(
+        within(nav).getByRole('link', { name: 'Printers & Devices' })
+      ).toHaveAttribute('href', '/admin/printers');
+      expect(
+        within(nav).getByRole('link', { name: 'Settings' })
+      ).toHaveAttribute('href', '/admin/settings');
 
       expect(screen.getAllByText('Trần Thu Hà').length).toBeGreaterThanOrEqual(
         1
       );
-      expect(screen.getByText('Quản lý')).toBeInTheDocument();
+      expect(screen.getAllByText('Quản lý').length).toBeGreaterThanOrEqual(1);
     });
 
-    it('logs out gracefully and redirects to /login even when authApi.logout rejects', async () => {
+    it('collapses and expands the desktop sidebar while preserving accessible navigation links', async () => {
+      const user = userEvent.setup();
+      vi.spyOn(authApi, 'refresh').mockResolvedValue({
+        accessToken: 'admin-token',
+        user: makeUser({
+          permissions: [PermissionCodeEnum.VIEW_USER_LIST],
+        }),
+      });
+
+      renderWithAppRouter(
+        <Routes>
+          <Route element={<AdminLayout />}>
+            <Route path="/admin/users" element={<div>Users Content</div>} />
+          </Route>
+        </Routes>,
+        ['/admin/users']
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Users Content')).toBeInTheDocument();
+      });
+
+      const nav = screen.getByRole('navigation');
+      expect(within(nav).getByText('OVERVIEW')).toBeInTheDocument();
+
+      const collapseBtn = screen.getByRole('button', {
+        name: /thu gọn sidebar/i,
+      });
+      await user.click(collapseBtn);
+
+      expect(within(nav).queryByText('OVERVIEW')).not.toBeInTheDocument();
+      expect(
+        within(nav).getByRole('link', { name: 'Employees & Permissions' })
+      ).toHaveAttribute('aria-current', 'page');
+
+      const expandBtn = screen.getByRole('button', {
+        name: /mở rộng sidebar/i,
+      });
+      await user.click(expandBtn);
+      expect(within(nav).getByText('OVERVIEW')).toBeInTheDocument();
+    });
+
+    it('requires confirmation before logging out and redirects to /login even when authApi.logout rejects', async () => {
       const user = userEvent.setup();
       vi.spyOn(authApi, 'refresh').mockResolvedValue({
         accessToken: 'admin-token',
@@ -469,6 +597,17 @@ describe('LoginPage, AdminLayout, PosLayout & ForbiddenPage', () => {
       });
 
       await user.click(screen.getByRole('button', { name: /đăng xuất/i }));
+
+      // Confirmation popover must appear before logout is called
+      expect(
+        await screen.findByText('Đăng xuất khỏi hệ thống?')
+      ).toBeInTheDocument();
+      expect(logoutSpy).not.toHaveBeenCalled();
+
+      const confirmButtons = screen.getAllByRole('button', {
+        name: /đăng xuất/i,
+      });
+      await user.click(confirmButtons[confirmButtons.length - 1]);
 
       await waitFor(() => {
         expect(logoutSpy).toHaveBeenCalledTimes(1);

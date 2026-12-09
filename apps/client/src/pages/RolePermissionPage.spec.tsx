@@ -322,49 +322,80 @@ describe('RolePermissionPage, UsersPage, AuditLogsPage & AppRoutes', () => {
   });
 
   describe('UsersPage & AuditLogsPage smoke tests', () => {
-    it('renders UsersPage table with users and respects self-disable prevention', async () => {
-      vi.spyOn(authApi, 'refresh').mockResolvedValue({
-        accessToken: 'token-1',
-        user: makeCurrentUser(),
-      });
-      vi.spyOn(usersApi, 'findAll').mockResolvedValue({
-        items: [
-          makeCurrentUser(),
+    it('renders UsersPage Warm Café table, supports role filter and employee detail drawer, and respects self-disable prevention', async () => {
+      const user = userEvent.setup();
+      const ownerUser = makeCurrentUser();
+      const baristaUser: IUserProfile = {
+        id: 'user-barista-2',
+        email: 'barista@novapos.vn',
+        fullName: 'Trần Văn Pha Chế',
+        phone: '0987654321',
+        accountStatus: AccountStatusEnum.ACTIVE,
+        mustChangePassword: true,
+        roles: [
           {
-            id: 'user-barista-2',
-            email: 'barista@novapos.vn',
-            fullName: 'Trần Văn Pha Chế',
-            phone: '0987654321',
-            accountStatus: AccountStatusEnum.ACTIVE,
-            mustChangePassword: true,
-            roles: [
-              {
-                id: 4,
-                code: RoleCodeEnum.BARISTA,
-                displayName: 'Pha chế',
-                isSystem: true,
-              },
-            ],
-            permissions: [],
+            id: 4,
+            code: RoleCodeEnum.BARISTA,
+            displayName: 'Pha chế',
+            isSystem: true,
           },
         ],
+        permissions: [PermissionCodeEnum.VIEW_USER_LIST],
+      };
+
+      vi.spyOn(authApi, 'refresh').mockResolvedValue({
+        accessToken: 'token-1',
+        user: ownerUser,
+      });
+      const findAllSpy = vi.spyOn(usersApi, 'findAll').mockResolvedValue({
+        items: [ownerUser, baristaUser],
         total: 2,
         page: 1,
         limit: 10,
         totalPages: 1,
       });
+      const findOneSpy = vi
+        .spyOn(usersApi, 'findOne')
+        .mockResolvedValue(baristaUser);
       vi.spyOn(rolesApi, 'findAll').mockResolvedValue(MOCK_ROLES);
+      vi.spyOn(rolesApi, 'getPermissions').mockResolvedValue(MOCK_PERMISSIONS);
 
       renderWithProviders(<UsersPage />, ['/admin/users']);
 
       expect(await screen.findByText('barista@novapos.vn')).toBeInTheDocument();
       expect(screen.getByText('Trần Văn Pha Chế')).toBeInTheDocument();
       expect(
-        screen.getByRole('button', { name: /Tạo nhân viên/i })
+        screen.getByRole('button', { name: /Thêm nhân viên/i })
       ).toBeInTheDocument();
-      // Only 1 "Khóa" button because self-disable on user-owner-1 is omitted/disabled
+
+      // Only 1 "Khóa" button because self-disable on user-owner-1 is omitted
       const lockButtons = screen.getAllByRole('button', { name: /\bKhóa$/i });
       expect(lockButtons).toHaveLength(1);
+
+      // Filter by role sends roleId to GET /api/v1/users
+      const roleFilter = screen.getByLabelText('Lọc theo vai trò');
+      await user.selectOptions(roleFilter, '2');
+      await waitFor(() => {
+        expect(findAllSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ roleId: 2, page: 1 })
+        );
+      });
+
+      // Click Chi tiết on barista row -> calls usersApi.findOne and renders permissions
+      const detailButtons = screen.getAllByRole('button', {
+        name: /Chi tiết/i,
+      });
+      await user.click(detailButtons[1]);
+
+      await waitFor(() => {
+        expect(findOneSpy).toHaveBeenCalledWith('user-barista-2');
+      });
+      expect(
+        await screen.findByText('Chi tiết hồ sơ nhân viên')
+      ).toBeInTheDocument();
+      expect(
+        await screen.findByText('Xem danh sách nhân viên')
+      ).toBeInTheDocument();
     });
 
     it('renders AuditLogsPage table and opens detail modal with formatted JSON', async () => {

@@ -11,12 +11,19 @@ createRoot(document.getElementById('root')!).render(
       locale={viVN}
       theme={{
         token: {
-          colorPrimary: '#63432D',
-          colorInfo: '#63432D',
-          colorBgLayout: '#FAF8F5',
+          colorPrimary: '#8B5E3C',
+          colorInfo: '#4F7B9B',
+          colorSuccess: '#3D8B68',
+          colorWarning: '#9B6E29',
+          colorError: '#D9534F',
+          colorBgLayout: '#F7F5F0',
           colorBgContainer: '#FFFFFF',
-          colorBorder: '#EAE6DF',
-          borderRadius: 10,
+          colorBorder: '#E8DFD4',
+          colorText: '#29251F',
+          colorTextSecondary: '#5C5248',
+          fontFamily:
+            '"Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+          borderRadius: 8,
         },
       }}
     >

@@ -5,6 +5,7 @@ import { Alert, Button, Modal, Select, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { getApiErrorMessage } from '../services/api.service';
 import { auditLogsApi } from '../services/audit-logs.service';
+import { EmployeesSectionTabs } from '../components/common/EmployeesSectionTabs';
 
 const AUDIT_DATE_FORMATTER = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
@@ -180,8 +181,20 @@ export function AuditLogsPage() {
   ];
 
   return (
-    <>
-      <div className="rounded-2xl border border-[#EAE6DF] bg-white p-4 md:p-5 shadow-xs">
+    <div className="flex flex-col gap-gutter-lg">
+      <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 className="m-0 font-page text-page-heading text-on-surface">
+            Nhật ký hệ thống
+          </h1>
+          <p className="m-0 mt-0.5 font-caption text-caption text-secondary-text">
+            Tra cứu lịch sử thao tác quản trị tài khoản và phân quyền
+          </p>
+        </div>
+        <EmployeesSectionTabs />
+      </div>
+
+      <div className="rounded-md border border-border-default bg-surface p-4 md:p-5 shadow-xs">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <Select
@@ -317,6 +330,6 @@ export function AuditLogsPage() {
           </div>
         )}
       </Modal>
-    </>
+    </div>
   );
 }

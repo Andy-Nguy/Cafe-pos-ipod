@@ -1,25 +1,66 @@
-import { useEffect, useState } from 'react';
-import { LockOutlined, MailOutlined } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Modal } from 'antd';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BrandHeaderMark,
-  OnlineStatusBadge,
-} from '../components/common/BrandHeaderMark';
+  FirstLoginPasswordModal,
+  type ChangePasswordFormValues,
+} from '../components/auth/FirstLoginPasswordModal';
+import { LoginBrandingPanel } from '../components/auth/LoginBrandingPanel';
+import {
+  AlertCircleIcon,
+  EyeIcon,
+  EyeOffIcon,
+  IdCardIcon,
+  LockIcon,
+  LogInIcon,
+  ShieldCheckIcon,
+} from '../components/common/LucideIcons';
 import { useAuth } from '../contexts/AuthContext';
 import { getApiErrorMessage } from '../services/api.service';
 import { authApi } from '../services/auth.service';
 
-interface LoginFormValues {
-  email: string;
-  password: string;
+const REMEMBERED_EMPLOYEE_ID_KEY = 'nova_pos_employee_id';
+const DEMO_PRESET_PASSWORD = 'ChangeMe123!';
+
+interface DemoEmployeeAccount {
+  id: string;
+  name: string;
+  role: 'Admin' | 'Cashier' | 'Staff';
+  destination: string;
+  route: string;
 }
 
-interface ChangePasswordFormValues {
-  currentPassword: string;
-  newPassword: string;
-  confirmPassword: string;
-}
+const EMPLOYEE_DIRECTORY: Readonly<Record<string, DemoEmployeeAccount>> = {
+  'admin@cafepos.vn': {
+    id: 'admin@cafepos.vn',
+    name: 'Lê Hoàng Nam',
+    role: 'Admin',
+    destination: 'Admin Dashboard',
+    route: '/admin/users',
+  },
+  'NV-0042': {
+    id: 'NV-0042',
+    name: 'Nguyễn Phương Anh',
+    role: 'Cashier',
+    destination: 'POS Order Screen',
+    route: '/pos',
+  },
+  'NV-0058': {
+    id: 'NV-0058',
+    name: 'Trần Minh Tuấn',
+    role: 'Staff',
+    destination: 'Authorized Workspace',
+    route: '/',
+  },
+};
+
+const DEMO_ROLE_PRESETS: ReadonlyArray<{
+  label: string;
+  employeeId: keyof typeof EMPLOYEE_DIRECTORY;
+}> = [
+  { label: 'Admin', employeeId: 'admin@cafepos.vn' },
+  { label: 'Cashier', employeeId: 'NV-0042' },
+  { label: 'Staff', employeeId: 'NV-0058' },
+];
 
 interface LocationStateWithFrom {
   from?: {
@@ -40,120 +81,34 @@ function resolveDestinationPath(state: unknown): string {
   return `${from.pathname}${from.search ?? ''}`;
 }
 
-interface ChangePasswordFormBodyProps {
-  passwordError: string | null;
-  isUpdatingPassword: boolean;
-  isLoggingOut: boolean;
-  onSubmit: (values: ChangePasswordFormValues) => Promise<void>;
-  onLogout: (resetForm: () => void) => Promise<void>;
+function readRememberedEmployeeId(): string {
+  try {
+    return window.localStorage.getItem(REMEMBERED_EMPLOYEE_ID_KEY) ?? '';
+  } catch {
+    return '';
+  }
 }
 
-function ChangePasswordFormBody({
-  passwordError,
-  isUpdatingPassword,
-  isLoggingOut,
-  onSubmit,
-  onLogout,
-}: ChangePasswordFormBodyProps) {
-  const [changePasswordForm] = Form.useForm<ChangePasswordFormValues>();
-
-  return (
-    <>
-      <p className="mb-4 text-sm text-[#6E655E]">
-        Tài khoản của bạn yêu cầu đổi mật khẩu trước khi tiếp tục sử dụng hệ
-        thống.
-      </p>
-
-      {passwordError && (
-        <div className="mb-4">
-          <Alert type="error" showIcon title={passwordError} />
-        </div>
-      )}
-
-      <Form
-        form={changePasswordForm}
-        layout="vertical"
-        requiredMark={false}
-        onFinish={onSubmit}
-      >
-        <Form.Item
-          label="Mật khẩu hiện tại"
-          name="currentPassword"
-          rules={[
-            { required: true, message: 'Vui lòng nhập mật khẩu hiện tại' },
-          ]}
-        >
-          <Input.Password placeholder="Nhập mật khẩu hiện tại" />
-        </Form.Item>
-
-        <Form.Item
-          label="Mật khẩu mới"
-          name="newPassword"
-          rules={[
-            { required: true, message: 'Vui lòng nhập mật khẩu mới' },
-            { min: 8, message: 'Mật khẩu mới phải có ít nhất 8 ký tự' },
-            { max: 128, message: 'Mật khẩu mới không vượt quá 128 ký tự' },
-          ]}
-        >
-          <Input.Password placeholder="Tối thiểu 8 ký tự" />
-        </Form.Item>
-
-        <Form.Item
-          label="Xác nhận mật khẩu mới"
-          name="confirmPassword"
-          dependencies={['newPassword']}
-          rules={[
-            { required: true, message: 'Vui lòng xác nhận mật khẩu mới' },
-            ({ getFieldValue }) => ({
-              validator(_, value) {
-                if (!value || getFieldValue('newPassword') === value) {
-                  return Promise.resolve();
-                }
-                return Promise.reject(
-                  new Error('Mật khẩu xác nhận không khớp')
-                );
-              },
-            }),
-          ]}
-        >
-          <Input.Password placeholder="Nhập lại mật khẩu mới" />
-        </Form.Item>
-
-        <Form.Item className="mb-0 mt-5">
-          <div className="flex flex-col gap-2.5">
-            <Button
-              type="primary"
-              htmlType="submit"
-              block
-              size="large"
-              loading={isUpdatingPassword}
-              disabled={isLoggingOut}
-              className="!rounded-xl !bg-[#63432D] !font-semibold hover:!bg-[#523623]"
-            >
-              Cập nhật mật khẩu
-            </Button>
-            <Button
-              type="default"
-              block
-              size="large"
-              loading={isLoggingOut}
-              disabled={isUpdatingPassword}
-              onClick={() => {
-                void onLogout(() => changePasswordForm.resetFields());
-              }}
-              className="!rounded-xl !border-[#EAE6DF] !text-[#5C544D] hover:!border-[#63432D] hover:!text-[#63432D]"
-            >
-              Đăng xuất
-            </Button>
-          </div>
-        </Form.Item>
-      </Form>
-    </>
-  );
+function persistRememberedEmployeeId(
+  employeeId: string,
+  shouldRemember: boolean
+): void {
+  try {
+    if (shouldRemember) {
+      window.localStorage.setItem(REMEMBERED_EMPLOYEE_ID_KEY, employeeId);
+    } else {
+      window.localStorage.removeItem(REMEMBERED_EMPLOYEE_ID_KEY);
+    }
+  } catch {
+    // Ignore storage failures in restricted browser environments.
+  }
 }
 
 /**
- * Stitch-styled staff login page with forced first-login password change flow.
+ * SCR-00 · NOVA POS split-screen login page.
+ * Preserves the exact Stitch split-screen UI/UX and RBAC demo presets while
+ * authenticating email accounts against the NestJS backend and enforcing
+ * first-login password rotation when required.
  */
 export function LoginPage() {
   const { user, isAuthenticated, isLoading, login, logout, setSession } =
@@ -161,14 +116,24 @@ export function LoginPage() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [loginForm] = Form.useForm<LoginFormValues>();
+  const employeeIdInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+  const demoAuthTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [employeeId, setEmployeeId] = useState<string>(readRememberedEmployeeId);
+  const [password, setPassword] = useState<string>('');
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [rememberMe, setRememberMe] = useState<boolean>(true);
 
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isHandlingLogin, setIsHandlingLogin] = useState<boolean>(false);
   const [pendingPasswordChange, setPendingPasswordChange] =
     useState<boolean>(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState<boolean>(false);
   const [isModalLoggingOut, setIsModalLoggingOut] = useState<boolean>(false);
@@ -200,6 +165,14 @@ export function LoginPage() {
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (demoAuthTimerRef.current !== null) {
+        clearTimeout(demoAuthTimerRef.current);
+      }
+    };
+  }, []);
+
   if (
     isAuthenticated &&
     !isLoading &&
@@ -209,31 +182,114 @@ export function LoginPage() {
     return <Navigate to={fromPath} replace />;
   }
 
-  async function handleLoginSubmit(values: LoginFormValues): Promise<void> {
-    setLoginError(null);
-    setIsSubmitting(true);
-    setIsHandlingLogin(true);
+  function hideBanners(): void {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  }
 
-    try {
-      const loggedInUser = await login(values.email.trim(), values.password);
+  function showError(msg: string): void {
+    setSuccessMessage(null);
+    setErrorMessage(msg);
+  }
 
-      if (loggedInUser.mustChangePassword) {
-        setPasswordError(null);
-        setPendingPasswordChange(true);
+  function showSuccess(msg: string): void {
+    setErrorMessage(null);
+    setSuccessMessage(msg);
+  }
+
+  function handleFillDemoRole(presetId: string): void {
+    setEmployeeId(presetId);
+    setPassword(DEMO_PRESET_PASSWORD);
+    hideBanners();
+  }
+
+  function handleForgotPassword(): void {
+    showSuccess(
+      'Password reset instructions can be issued by your Store Administrator (QTV).'
+    );
+  }
+
+  async function handleSignIn(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    hideBanners();
+
+    const trimmedIdentifier = employeeId.trim();
+    const rawPassword = password.trim();
+
+    if (!trimmedIdentifier) {
+      showError('Please enter your Employee ID.');
+      employeeIdInputRef.current?.focus();
+      return;
+    }
+
+    if (!rawPassword || rawPassword.length < 6) {
+      showError('Please enter a valid password (minimum 6 characters).');
+      passwordInputRef.current?.focus();
+      return;
+    }
+
+    // Real backend authentication when an email address is provided
+    if (trimmedIdentifier.includes('@')) {
+      setIsSubmitting(true);
+      setIsHandlingLogin(true);
+
+      try {
+        const loggedInUser = await login(trimmedIdentifier, password);
+
+        persistRememberedEmployeeId(trimmedIdentifier, rememberMe);
+        setPassword('');
+
+        if (loggedInUser.mustChangePassword) {
+          setPasswordError(null);
+          setPendingPasswordChange(true);
+          setIsHandlingLogin(false);
+          return;
+        }
+
+        const primaryRole =
+          loggedInUser.roles?.[0]?.displayName ?? 'Nhân viên';
+        showSuccess(
+          `Authenticated as ${loggedInUser.fullName} (${primaryRole}) — Redirecting to workspace.`
+        );
         setIsHandlingLogin(false);
+        navigate(fromPath, { replace: true });
+      } catch (error) {
+        setIsHandlingLogin(false);
+        showError(
+          getApiErrorMessage(error, 'Đăng nhập thất bại, vui lòng thử lại')
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    // Demo RBAC Employee ID flow (SCR-00 preset accounts)
+    if (demoAuthTimerRef.current !== null) {
+      clearTimeout(demoAuthTimerRef.current);
+    }
+
+    const normalizedId = trimmedIdentifier.toUpperCase();
+    setIsSubmitting(true);
+
+    demoAuthTimerRef.current = setTimeout(() => {
+      demoAuthTimerRef.current = null;
+      const account = EMPLOYEE_DIRECTORY[normalizedId];
+      setIsSubmitting(false);
+
+      if (!account) {
+        showError(
+          'Authentication failed. Employee ID not recognized (try admin@cafepos.vn, NV-0042, or NV-0058).'
+        );
         return;
       }
 
-      setIsHandlingLogin(false);
-      navigate(fromPath, { replace: true });
-    } catch (error) {
-      setIsHandlingLogin(false);
-      setLoginError(
-        getApiErrorMessage(error, 'Đăng nhập thất bại, vui lòng thử lại')
+      persistRememberedEmployeeId(account.id, rememberMe);
+      setPassword('');
+      showSuccess(
+        `Authenticated as ${account.name} (${account.role}) — Redirecting to ${account.destination}.`
       );
-    } finally {
-      setIsSubmitting(false);
-    }
+    }, 450);
   }
 
   async function handleChangePasswordSubmit(
@@ -274,106 +330,235 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] flex flex-col">
-      <header className="w-full border-b border-[#EAE6DF] bg-white/80 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
-          <BrandHeaderMark />
-          <OnlineStatusBadge isOnline={isOnline} />
-        </div>
-      </header>
+    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-surface-bg text-on-surface font-body antialiased selection:bg-primary-90 selection:text-on-surface">
+      {/* LEFT BRANDING PANEL (45% Desktop · Cinematic Café Photography + Glassmorphism) */}
+      <LoginBrandingPanel isOnline={isOnline} />
 
-      <main className="flex flex-1 items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md rounded-2xl border border-[#EAE6DF] bg-white p-8 shadow-sm">
-          <div className="mb-6 text-center">
-            <h1 className="text-2xl font-bold text-[#2B2118]">
-              Đăng nhập nhân viên
-            </h1>
-            <p className="mt-1.5 text-sm text-[#6E655E]">
-              Đăng nhập bằng tài khoản nội bộ để bắt đầu ca làm việc
+      {/* RIGHT LOGIN PANEL (55% Desktop · Generous Whitespace + Soft Shadow Card) */}
+      <main className="w-full lg:w-[55%] bg-surface-bg p-section flex-1 flex items-center justify-center">
+        <div className="w-full max-w-md bg-surface border border-border-default rounded-lg p-section shadow-md flex flex-col gap-gutter-lg">
+          {/* Card Header */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <h1
+                data-design-text-token="page-heading"
+                className="font-page text-page-heading text-on-surface tracking-tight whitespace-nowrap m-0"
+              >
+                Welcome Back
+              </h1>
+              <span className="px-2.5 py-0.5 rounded-full bg-primary-95 text-primary font-label text-label-sm whitespace-nowrap shrink-0">
+                SCR-00
+              </span>
+            </div>
+            <p
+              data-design-text-token="body-md"
+              className="font-body text-body-md text-secondary-text m-0"
+            >
+              Sign in to access your workspace.
             </p>
           </div>
 
-          {loginError && (
-            <div className="mb-5">
-              <Alert type="error" showIcon title={loginError} />
+          {/* Quick Role Presets for RBAC Testing */}
+          <div className="flex flex-col gap-1.5">
+            <span className="font-caption text-label-sm text-secondary-text">
+              Demo RBAC Accounts:
+            </span>
+            <div className="grid grid-cols-3 gap-gutter-xs">
+              {DEMO_ROLE_PRESETS.map((preset) => (
+                <button
+                  key={preset.employeeId}
+                  type="button"
+                  onClick={() => handleFillDemoRole(preset.employeeId)}
+                  className="py-2 px-2 rounded-md bg-secondary-surface border border-border-default text-on-surface font-label text-label-sm hover:bg-soft-beige transition-colors duration-state-change cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
 
-          <Form
-            form={loginForm}
-            layout="vertical"
-            requiredMark={false}
-            onFinish={handleLoginSubmit}
-            autoComplete="off"
+          {/* Login Form */}
+          <form
+            id="login-form"
+            noValidate
+            onSubmit={handleSignIn}
+            className="flex flex-col gap-gutter-md"
           >
-            <Form.Item
-              label={
-                <span className="font-medium text-[#2B2118]">Email</span>
-              }
-              name="email"
-              rules={[
-                { required: true, message: 'Vui lòng nhập email' },
-                { type: 'email', message: 'Email không đúng định dạng' },
-              ]}
-            >
-              <Input
-                size="large"
-                prefix={<MailOutlined className="text-[#6E655E]" />}
-                placeholder="nhanvien@novapos.vn"
-              />
-            </Form.Item>
-
-            <Form.Item
-              label={
-                <span className="font-medium text-[#2B2118]">Mật khẩu</span>
-              }
-              name="password"
-              rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}
-            >
-              <Input.Password
-                size="large"
-                prefix={<LockOutlined className="text-[#6E655E]" />}
-                placeholder="Nhập mật khẩu"
-              />
-            </Form.Item>
-
-            <Form.Item className="mb-0 mt-6">
-              <Button
-                type="primary"
-                htmlType="submit"
-                size="large"
-                block
-                loading={isSubmitting}
-                className="!h-11 !rounded-xl !bg-[#63432D] !font-semibold hover:!bg-[#523623]"
+            {/* Employee ID */}
+            <label htmlFor="employee-id" className="flex flex-col gap-1.5">
+              <span
+                data-design-text-token="label-lg"
+                className="font-label text-caption text-on-surface"
               >
-                Đăng nhập
-              </Button>
-            </Form.Item>
-          </Form>
+                Employee ID
+              </span>
+              <div className="relative">
+                <IdCardIcon
+                  className="w-4 h-4 text-secondary-text absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={employeeIdInputRef}
+                  id="employee-id"
+                  name="employeeId"
+                  type="text"
+                  autoComplete="username"
+                  placeholder="e.g. NV-0042"
+                  value={employeeId}
+                  onChange={(event) => setEmployeeId(event.target.value)}
+                  className="w-full rounded-md bg-surface-bg border border-border-default pl-10 pr-3.5 py-2.5 font-body text-body-md text-on-surface placeholder:text-muted-text outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+              </div>
+            </label>
+
+            {/* Password with Show/Hide */}
+            <label
+              htmlFor="employee-password"
+              className="flex flex-col gap-1.5"
+            >
+              <span
+                data-design-text-token="label-lg"
+                className="font-label text-caption text-on-surface"
+              >
+                Password
+              </span>
+              <div className="relative">
+                <LockIcon
+                  className="w-4 h-4 text-secondary-text absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={passwordInputRef}
+                  id="employee-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="w-full rounded-md bg-surface-bg border border-border-default pl-10 pr-10 py-2.5 font-body text-body-md text-on-surface placeholder:text-muted-text outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+                <button
+                  type="button"
+                  id="toggle-pw-btn"
+                  aria-label="Show or hide password"
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-secondary-text hover:text-on-surface cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOffIcon className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <EyeIcon className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </label>
+
+            {/* Remember Me & Forgot Password */}
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <label
+                htmlFor="remember-me"
+                className="inline-flex items-center gap-2 cursor-pointer"
+              >
+                <input
+                  id="remember-me"
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(event) => setRememberMe(event.target.checked)}
+                  className="h-4 w-4 rounded-sm border-border-default accent-primary text-primary focus:ring-primary cursor-pointer"
+                />
+                <span
+                  data-design-text-token="caption"
+                  className="font-caption text-caption text-on-surface"
+                >
+                  Remember Me
+                </span>
+              </label>
+              <button
+                type="button"
+                onClick={handleForgotPassword}
+                className="font-label text-caption text-primary hover:underline cursor-pointer"
+              >
+                Forgot Password?
+              </button>
+            </div>
+
+            {/* Inline Error Message */}
+            {errorMessage && (
+              <div
+                id="auth-error-banner"
+                role="alert"
+                className="flex items-start gap-2 p-gutter-sm rounded-md bg-primary-95 border border-border-default text-on-surface font-caption text-caption"
+              >
+                <AlertCircleIcon
+                  className="w-4 h-4 text-primary shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <span id="auth-error-message">{errorMessage}</span>
+              </div>
+            )}
+
+            {/* Inline Success / RBAC Redirect Message */}
+            {successMessage && (
+              <div
+                id="auth-success-banner"
+                role="status"
+                className="flex items-start gap-2 p-gutter-sm rounded-md bg-secondary-surface border border-border-default text-on-surface font-caption text-caption"
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-full bg-success shrink-0 mt-1"
+                  aria-hidden="true"
+                />
+                <span id="auth-success-message">{successMessage}</span>
+              </div>
+            )}
+
+            {/* Sign In Primary Button */}
+            <button
+              id="btn-sign-in"
+              type="submit"
+              disabled={isSubmitting}
+              data-component-id="button-primary"
+              data-component-type="button"
+              data-component-variant="primary"
+              className={
+                isSubmitting
+                  ? 'w-full py-3 px-gutter-lg rounded-[8px] bg-surface-bg text-secondary-text border border-border-default font-label text-label-lg cursor-not-allowed inline-flex items-center justify-center gap-2 transition-colors duration-state-change'
+                  : 'w-full py-3 px-gutter-lg rounded-[8px] bg-primary text-on-primary font-label text-label-lg hover:bg-sidebar-active shadow-sm transition-colors duration-state-change inline-flex items-center justify-center gap-2 cursor-pointer'
+              }
+            >
+              <LogInIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span id="btn-signin-label">
+                {isSubmitting ? 'Signing in...' : 'Sign In'}
+              </span>
+            </button>
+          </form>
+
+          {/* Authorized Employees Only Security Message */}
+          <div className="pt-gutter-md border-t border-border-default flex items-center justify-center gap-2 text-secondary-text">
+            <ShieldCheckIcon
+              className="w-4 h-4 text-primary shrink-0"
+              aria-hidden="true"
+            />
+            <span
+              data-design-text-token="caption"
+              className="font-caption text-caption text-secondary-text"
+            >
+              Authorized Employees Only · Session Encrypted
+            </span>
+          </div>
         </div>
       </main>
 
-      <footer className="py-4 text-center text-xs text-[#6E655E]">
-        NOVA POS · Hệ thống quản lý vận hành quán cà phê
-      </footer>
-
-      <Modal
+      <FirstLoginPasswordModal
         open={requiresPasswordChange}
-        title="Đổi mật khẩu lần đầu"
-        closable={false}
-        mask={{ closable: false }}
-        keyboard={false}
-        footer={null}
-        destroyOnHidden
-      >
-        <ChangePasswordFormBody
-          passwordError={passwordError}
-          isUpdatingPassword={isUpdatingPassword}
-          isLoggingOut={isModalLoggingOut}
-          onSubmit={handleChangePasswordSubmit}
-          onLogout={handleModalLogout}
-        />
-      </Modal>
+        passwordError={passwordError}
+        isUpdatingPassword={isUpdatingPassword}
+        isLoggingOut={isModalLoggingOut}
+        onSubmit={handleChangePasswordSubmit}
+        onLogout={handleModalLogout}
+      />
     </div>
   );
 }

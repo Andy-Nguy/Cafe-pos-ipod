@@ -28,6 +28,7 @@ import {
   Tag,
 } from 'antd';
 import { PermissionGuard } from '../components/auth/PermissionGuard';
+import { EmployeesSectionTabs } from '../components/common/EmployeesSectionTabs';
 import { useAuth } from '../contexts/AuthContext';
 import { getApiErrorMessage } from '../services/api.service';
 import { rolesApi } from '../services/roles.service';
@@ -553,8 +554,20 @@ export function RolePermissionPage() {
   }
 
   return (
-    <>
-      <div className="overflow-hidden rounded-2xl border border-[#EAE6DF] bg-white shadow-xs">
+    <div className="flex flex-col gap-gutter-lg">
+      <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 className="m-0 font-page text-page-heading text-on-surface">
+            Vai trò &amp; Phân quyền
+          </h1>
+          <p className="m-0 mt-0.5 font-caption text-caption text-secondary-text">
+            Quản lý vai trò hệ thống, vai trò tùy chỉnh và ma trận quyền truy cập
+          </p>
+        </div>
+        <EmployeesSectionTabs />
+      </div>
+
+      <div className="overflow-hidden rounded-md border border-border-default bg-surface shadow-xs">
         <div className="grid min-h-[560px] grid-cols-1 lg:grid-cols-[280px_1fr]">
           {/* Left panel: Roles list */}
           <aside
@@ -842,6 +855,6 @@ export function RolePermissionPage() {
           />
         )}
       </Modal>
-    </>
+    </div>
   );
 }
