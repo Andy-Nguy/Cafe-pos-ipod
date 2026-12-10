@@ -109,6 +109,7 @@ export function Sidebar({
             id: 'staff-order',
             label: 'Staff Order',
             path: '/pos',
+            activePathPrefixes: ['/pos'],
             icon: (cls) => (
               <ShoppingCartIcon className={cls} aria-hidden="true" />
             ),

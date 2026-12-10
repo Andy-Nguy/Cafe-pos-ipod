@@ -34,4 +34,10 @@ export enum PermissionCodeEnum {
 
   // Nhật ký hệ thống
   VIEW_AUDIT_LOG = 'VIEW_AUDIT_LOG',
+
+  // Vận hành POS (UC-05..UC-08)
+  OPEN_CLOSE_SHIFT = 'OPEN_CLOSE_SHIFT',
+  VIEW_POS_MENU = 'VIEW_POS_MENU',
+  CREATE_ORDER = 'CREATE_ORDER',
+  PROCESS_PAYMENT = 'PROCESS_PAYMENT',
 }

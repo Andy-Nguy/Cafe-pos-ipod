@@ -374,6 +374,7 @@ describe('RolePermissionPage, UsersPage, AuditLogsPage & AppRoutes', () => {
 
       // Filter by role sends roleId to GET /api/v1/users
       const roleFilter = screen.getByLabelText('Lọc theo vai trò');
+      await within(roleFilter).findByRole('option', { name: 'Trưởng ca' });
       await user.selectOptions(roleFilter, '2');
       await waitFor(() => {
         expect(findAllSpy).toHaveBeenCalledWith(

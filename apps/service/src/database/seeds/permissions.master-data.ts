@@ -125,6 +125,32 @@ export const PERMISSIONS_MASTER_DATA: IPermissionSeedItem[] = [
     category: 'Nhật ký hệ thống',
     description: 'Tra cứu lịch sử các thao tác quản trị và bảo mật',
   },
+
+  // Vận hành POS (UC-05..UC-08)
+  {
+    code: PermissionCodeEnum.OPEN_CLOSE_SHIFT,
+    displayName: 'Mở / đóng ca làm việc',
+    category: 'Bán hàng POS',
+    description: 'Mở ca bán hàng và chốt ca cuối buổi tại quầy',
+  },
+  {
+    code: PermissionCodeEnum.VIEW_POS_MENU,
+    displayName: 'Xem thực đơn bán hàng',
+    category: 'Bán hàng POS',
+    description: 'Truy cập danh mục sản phẩm, size và topping trên màn hình POS',
+  },
+  {
+    code: PermissionCodeEnum.CREATE_ORDER,
+    displayName: 'Tạo và quản lý đơn hàng',
+    category: 'Bán hàng POS',
+    description: 'Tạo, chỉnh sửa, lưu tạm và hủy đơn hàng chưa thanh toán',
+  },
+  {
+    code: PermissionCodeEnum.PROCESS_PAYMENT,
+    displayName: 'Thanh toán đơn hàng',
+    category: 'Bán hàng POS',
+    description: 'Thu tiền mặt, tạo và xác nhận thanh toán chuyển khoản QR',
+  },
 ];
 
 const ALL_PERMISSIONS = Object.values(PermissionCodeEnum);
@@ -143,7 +169,16 @@ export const ROLES_PERMISSIONS_MASTER_DATA: Record<
     PermissionCodeEnum.RESET_USER_PASSWORD,
     PermissionCodeEnum.ASSIGN_USER_ROLE,
     PermissionCodeEnum.VIEW_ROLE_LIST,
+    PermissionCodeEnum.OPEN_CLOSE_SHIFT,
+    PermissionCodeEnum.VIEW_POS_MENU,
+    PermissionCodeEnum.CREATE_ORDER,
+    PermissionCodeEnum.PROCESS_PAYMENT,
   ],
-  [RoleCodeEnum.CASHIER]: [],
-  [RoleCodeEnum.BARISTA]: [],
+  [RoleCodeEnum.CASHIER]: [
+    PermissionCodeEnum.OPEN_CLOSE_SHIFT,
+    PermissionCodeEnum.VIEW_POS_MENU,
+    PermissionCodeEnum.CREATE_ORDER,
+    PermissionCodeEnum.PROCESS_PAYMENT,
+  ],
+  [RoleCodeEnum.BARISTA]: [PermissionCodeEnum.VIEW_POS_MENU],
 };

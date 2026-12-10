@@ -7,6 +7,7 @@ import cookieParser from 'cookie-parser';
 import { DataSource } from 'typeorm';
 import { AppModule } from './app.module';
 import { setupSwagger, SWAGGER_PATH } from './config/swagger.config';
+import { seedPosMenu } from './database/seeds/pos-menu.seed';
 import { seedPermissions, seedSuperAdmin } from './database/seeds/rbac.seed';
 import { SUPABASE_ADMIN_CLIENT } from './supabase/supabase.module';
 
@@ -28,6 +29,9 @@ async function runBootstrapSeeds(
   try {
     await seedPermissions(dataSource);
     logger.log('RBAC permissions and system roles synchronized.');
+
+    await seedPosMenu(dataSource);
+    logger.log('POS menu master data synchronized.');
 
     if (superAdminEmail && superAdminPassword) {
       await seedSuperAdmin(

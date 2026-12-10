@@ -20,7 +20,7 @@ import {
 import { REGISTERED_ENTITIES } from './database.module';
 
 describe('DatabaseModule & TypeORM entity metadata', () => {
-  it('registers all 6 database entities in REGISTERED_ENTITIES', () => {
+  it('registers all 18 database entities (Auth/RBAC + POS) in REGISTERED_ENTITIES', () => {
     expect(REGISTERED_ENTITIES).toEqual(
       expect.arrayContaining([
         ProfileEntity,
@@ -31,25 +31,18 @@ describe('DatabaseModule & TypeORM entity metadata', () => {
         AuditLogEntity,
       ])
     );
-    expect(REGISTERED_ENTITIES).toHaveLength(6);
+    expect(REGISTERED_ENTITIES).toHaveLength(18);
   });
 
   it('builds all TypeORM entity metadatas and inverse relations without errors', async () => {
     const dataSource = new DataSource({
       type: 'postgres',
-      entities: [
-        ProfileEntity,
-        UserRoleEntity,
-        RoleEntity,
-        RolePermissionEntity,
-        PermissionEntity,
-        AuditLogEntity,
-      ],
+      entities: REGISTERED_ENTITIES,
     });
 
     await expect(dataSource.buildMetadatas()).resolves.toBeUndefined();
 
-    expect(dataSource.entityMetadatas).toHaveLength(6);
+    expect(dataSource.entityMetadatas).toHaveLength(18);
 
     const profileMeta = dataSource.getMetadata(ProfileEntity);
     expect(profileMeta.relations.map((rel) => rel.propertyName)).toContain(

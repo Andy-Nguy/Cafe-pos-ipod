@@ -91,9 +91,9 @@ describe('RBAC master data', () => {
     }
   });
 
-  it('covers all 12 PermissionCodeEnum values with non-empty Vietnamese displayName and category', () => {
+  it('covers all 16 PermissionCodeEnum values with non-empty Vietnamese displayName and category', () => {
     const allEnumValues = Object.values(PermissionCodeEnum);
-    expect(allEnumValues).toHaveLength(12);
+    expect(allEnumValues).toHaveLength(16);
     expect(new Set(allEnumValues)).toEqual(
       new Set([
         'VIEW_USER_LIST',
@@ -108,12 +108,16 @@ describe('RBAC master data', () => {
         'DELETE_ROLE',
         'ASSIGN_ROLE_PERMISSIONS',
         'VIEW_AUDIT_LOG',
+        'OPEN_CLOSE_SHIFT',
+        'VIEW_POS_MENU',
+        'CREATE_ORDER',
+        'PROCESS_PAYMENT',
       ])
     );
-    expect(PERMISSIONS_MASTER_DATA).toHaveLength(12);
+    expect(PERMISSIONS_MASTER_DATA).toHaveLength(16);
 
     const definedCodes = new Set(PERMISSIONS_MASTER_DATA.map((p) => p.code));
-    expect(definedCodes.size).toBe(12);
+    expect(definedCodes.size).toBe(16);
 
     for (const code of allEnumValues) {
       const perm = PERMISSIONS_MASTER_DATA.find((item) => item.code === code);
@@ -123,7 +127,7 @@ describe('RBAC master data', () => {
     }
   });
 
-  it('maps all 5 RoleCodeEnum keys in ROLES_PERMISSIONS_MASTER_DATA with expected Sprint 1 defaults', () => {
+  it('maps all 5 RoleCodeEnum keys in ROLES_PERMISSIONS_MASTER_DATA with expected RBAC + POS defaults', () => {
     const allPermissions = Object.values(PermissionCodeEnum);
     expect(Object.keys(ROLES_PERMISSIONS_MASTER_DATA).sort()).toEqual(
       Object.values(RoleCodeEnum).sort()
@@ -146,10 +150,25 @@ describe('RBAC master data', () => {
         PermissionCodeEnum.RESET_USER_PASSWORD,
         PermissionCodeEnum.ASSIGN_USER_ROLE,
         PermissionCodeEnum.VIEW_ROLE_LIST,
+        PermissionCodeEnum.OPEN_CLOSE_SHIFT,
+        PermissionCodeEnum.VIEW_POS_MENU,
+        PermissionCodeEnum.CREATE_ORDER,
+        PermissionCodeEnum.PROCESS_PAYMENT,
       ])
     );
-    expect(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.CASHIER]).toEqual([]);
-    expect(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.BARISTA]).toEqual([]);
+    expect(
+      new Set(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.CASHIER])
+    ).toEqual(
+      new Set([
+        PermissionCodeEnum.OPEN_CLOSE_SHIFT,
+        PermissionCodeEnum.VIEW_POS_MENU,
+        PermissionCodeEnum.CREATE_ORDER,
+        PermissionCodeEnum.PROCESS_PAYMENT,
+      ])
+    );
+    expect(ROLES_PERMISSIONS_MASTER_DATA[RoleCodeEnum.BARISTA]).toEqual([
+      PermissionCodeEnum.VIEW_POS_MENU,
+    ]);
   });
 });
 
@@ -328,10 +347,17 @@ describe('seedPermissions', () => {
     });
     expect(rolePermissionRepo.delete).not.toHaveBeenCalled();
     expect(rolePermissionRepo.insert).toHaveBeenCalledTimes(1);
+    const viewPosMenuPerm = permissionEntities.find(
+      (p) => p.code === PermissionCodeEnum.VIEW_POS_MENU
+    )!;
     expect(rolePermissionRepo.insert).toHaveBeenCalledWith([
       {
         roleId: superAdminRole.id,
         permissionId: permissionEntities[0].id,
+      },
+      {
+        roleId: baristaRole.id,
+        permissionId: viewPosMenuPerm.id,
       },
     ]);
   });

@@ -41,11 +41,21 @@ export async function seedPermissions(
     const rolePermissionRepo = manager.getRepository(RolePermissionEntity);
 
     const roleCodes = ROLES_MASTER_DATA.map((role) => role.code);
+    const permissionCodes = PERMISSIONS_MASTER_DATA.map((perm) => perm.code);
     const existingRolesBeforeUpsert = await roleRepo.find({
       where: { code: In(roleCodes) },
     });
     const existingRoleCodes = new Set(
       existingRolesBeforeUpsert.map((role) => role.code)
+    );
+    const existingPermissionsBeforeUpsert = await permissionRepo.find({
+      where: { code: In(permissionCodes) },
+    });
+    const existingPermissionCodes = new Set(
+      existingPermissionsBeforeUpsert.map((perm) => perm.code)
+    );
+    const newlyIntroducedPermissionCodes = new Set(
+      permissionCodes.filter((code) => !existingPermissionCodes.has(code))
     );
 
     await roleRepo.upsert(
@@ -72,7 +82,7 @@ export async function seedPermissions(
       where: { code: In(roleCodes) },
     });
     const allPermissions = await permissionRepo.find({
-      where: { code: In(PERMISSIONS_MASTER_DATA.map((perm) => perm.code)) },
+      where: { code: In(permissionCodes) },
     });
 
     const roleByCode = new Map(systemRoles.map((role) => [role.code, role]));
@@ -80,17 +90,18 @@ export async function seedPermissions(
       allPermissions.map((perm) => [perm.code, perm])
     );
 
-    const rolesToSync = systemRoles.filter(
+    const rolesToInspect = systemRoles.filter(
       (role) =>
         syncExistingSystemRoles ||
+        newlyIntroducedPermissionCodes.size > 0 ||
         role.code === RoleCodeEnum.SUPER_ADMIN ||
         !existingRoleCodes.has(role.code)
     );
 
-    const rolesToSyncIds = rolesToSync.map((role) => role.id);
-    const existingRolePermissions = rolesToSyncIds.length
+    const rolesToInspectIds = rolesToInspect.map((role) => role.id);
+    const existingRolePermissions = rolesToInspectIds.length
       ? await rolePermissionRepo.find({
-          where: { roleId: In(rolesToSyncIds) },
+          where: { roleId: In(rolesToInspectIds) },
         })
       : [];
 
@@ -105,11 +116,29 @@ export async function seedPermissions(
         throw new Error(`System role "${roleCode}" was not found after upsert`);
       }
 
-      const shouldSyncRole =
+      const shouldFullSyncRole =
         syncExistingSystemRoles ||
         roleCode === RoleCodeEnum.SUPER_ADMIN ||
         !existingRoleCodes.has(roleCode);
-      if (!shouldSyncRole) {
+
+      const existingForRole = existingRolePermissions.filter(
+        (rp) => rp.roleId === role.id
+      );
+      const existingPermIds = new Set(
+        existingForRole.map((rp) => rp.permissionId)
+      );
+
+      if (!shouldFullSyncRole) {
+        // Preserve runtime permission edits on existing roles, but grant brand-new Sprint permissions
+        for (const permCode of desiredPermissionCodes) {
+          if (!newlyIntroducedPermissionCodes.has(permCode)) {
+            continue;
+          }
+          const perm = permissionByCode.get(permCode);
+          if (perm && !existingPermIds.has(perm.id)) {
+            toInsert.push({ roleId: role.id, permissionId: perm.id });
+          }
+        }
         continue;
       }
 
@@ -123,13 +152,6 @@ export async function seedPermissions(
         }
         desiredPermissionIds.add(perm.id);
       }
-
-      const existingForRole = existingRolePermissions.filter(
-        (rp) => rp.roleId === role.id
-      );
-      const existingPermIds = new Set(
-        existingForRole.map((rp) => rp.permissionId)
-      );
 
       for (const permId of desiredPermissionIds) {
         if (!existingPermIds.has(permId)) {

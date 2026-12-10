@@ -134,6 +134,29 @@
   background-color: rgba(203, 183, 163, 0.45);
 }
 
+.pos-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #E8DFD4 transparent;
+}
+
+.pos-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.pos-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pos-scroll::-webkit-scrollbar-thumb {
+  background: #E8DFD4;
+  border-radius: 9999px;
+}
+
+.pos-scroll::-webkit-scrollbar-thumb:hover {
+  background: #C89B6D;
+}
+
 @layer base {
   html,
   body,

@@ -5,13 +5,15 @@ import { PermissionProtectedRoute } from './components/auth/PermissionProtectedR
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AuthProvider } from './contexts/AuthContext';
 import { AdminLayout } from './layouts/AdminLayout';
-import { PosLayout } from './layouts/PosLayout';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { DeliveryInfoPage } from './pages/DeliveryInfoPage';
 import { ForbiddenPage } from './pages/ForbiddenPage';
 import { LoginPage } from './pages/LoginPage';
 import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
-import { PosPlaceholderPage } from './pages/PosPlaceholderPage';
+import { OrderTypeSelectionPage } from './pages/OrderTypeSelectionPage';
+import { PosOrderPage } from './pages/PosOrderPage';
 import { RolePermissionPage } from './pages/RolePermissionPage';
+import { TableSelectionPage } from './pages/TableSelectionPage';
 import { UsersPage } from './pages/UsersPage';
 
 /**
@@ -27,11 +29,11 @@ export function AppRoutes() {
         <Route element={<ProtectedRoute />}>
           <Route path="/" element={<HandleRedirect />} />
 
-          <Route element={<PosLayout />}>
-            <Route path="/pos" element={<PosPlaceholderPage />} />
-          </Route>
-
           <Route element={<AdminLayout />}>
+            <Route path="/pos" element={<OrderTypeSelectionPage />} />
+            <Route path="/pos/tables" element={<TableSelectionPage />} />
+            <Route path="/pos/delivery" element={<DeliveryInfoPage />} />
+            <Route path="/pos/order" element={<PosOrderPage />} />
             <Route
               element={
                 <PermissionProtectedRoute
