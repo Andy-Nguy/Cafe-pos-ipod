@@ -14,13 +14,18 @@
     "serve": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "tsx watch --tsconfig apps/service/tsconfig.app.json apps/service/src/main.ts"
-      }
+      "command": "cross-env TS_NODE_PROJECT=apps/service/tsconfig.app.json node --watch -r ts-node/register -r tsconfig-paths/register apps/service/src/main.ts"      }
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
         "command": "tsc -p apps/service/tsconfig.app.json --noEmit"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config apps/service/vitest.config.ts"
       }
     }
   }

@@ -1,6 +1,47 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import {
+  AuditLogEntity,
+  BarTicketEntity,
+  CategoryEntity,
+  InventoryTransactionEntity,
+  OrderEntity,
+  OrderItemEntity,
+  PaymentEntity,
+  PermissionEntity,
+  PrintJobEntity,
+  ProductEntity,
+  ProductSizeEntity,
+  ProductToppingEntity,
+  ProfileEntity,
+  RoleEntity,
+  RolePermissionEntity,
+  ShiftEntity,
+  ToppingEntity,
+  UserRoleEntity,
+} from './entities';
+
+export const REGISTERED_ENTITIES = [
+  ProfileEntity,
+  UserRoleEntity,
+  RoleEntity,
+  RolePermissionEntity,
+  PermissionEntity,
+  AuditLogEntity,
+  CategoryEntity,
+  ProductEntity,
+  ProductSizeEntity,
+  ToppingEntity,
+  ProductToppingEntity,
+  ShiftEntity,
+  OrderEntity,
+  OrderItemEntity,
+  PaymentEntity,
+  BarTicketEntity,
+  PrintJobEntity,
+  InventoryTransactionEntity,
+];
 
 @Module({
   imports: [
@@ -13,6 +54,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
         const common = {
           type: 'postgres' as const,
+          entities: REGISTERED_ENTITIES,
           autoLoadEntities: true,
           synchronize: false,
           logging: isDev,
